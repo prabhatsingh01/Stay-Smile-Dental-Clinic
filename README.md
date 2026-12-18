@@ -148,5 +148,596 @@ server/
   test/                 API tests
 scripts/dev.mjs         runs API and website together
 ```
-#   S t a y - S m i l e - D e n t a l - C l i n i c  
+#   S t a y - S m i l e - D e n t a l - C l i n i c 
  
+ 
+
+
+# 🦷 Stay Smile Dental Care – Website & Clinic Management System
+
+A full-stack dental clinic website and clinic management system developed for **Stay Smile Dental Care – Dr. Bandana Kumari**, located in Mayur Vihar Phase III, Delhi.
+
+The application combines a modern public-facing dental clinic website with a secure Admin and Staff dashboard for managing patients, appointments, treatments, billing, payments, follow-ups, reports, and clinic operations.
+
+---
+
+## 🌐 Project Overview
+
+**Stay Smile Dental Care** is designed to simplify dental clinic operations while providing patients with an easy way to explore dental services and book appointments online.
+
+### Main Modules
+
+- Public Dental Clinic Website
+- Admin Dashboard
+- Staff Dashboard
+- Patient Management
+- Appointment Management
+- Treatment Management
+- Billing and Invoice Generation
+- Payment Management
+- Follow-up and Reminder System
+- Reports and Excel Export
+- Email and SMS Notifications
+- Backup and Audit Management
+
+---
+
+## ✨ Features
+
+### 1. Public Website
+
+- Modern, responsive dental clinic website.
+- Home, About, Treatments, Doctor Profile, Gallery, Testimonials, and Contact pages.
+- Dedicated pages for dental treatments.
+- Online appointment booking with available time slots.
+- Clinic contact information and location.
+- Click-to-call functionality.
+- Optional WhatsApp integration.
+- SEO metadata and structured data.
+- Mobile-friendly design.
+
+### 2. Admin Dashboard
+
+- Complete clinic management dashboard.
+- Overview of patients and appointments.
+- Today's and upcoming appointments.
+- Patient activity and follow-up tracking.
+- Today's collection and outstanding balance.
+- Complete payment analytics and financial reports.
+- Manage staff and admin accounts.
+- Manage clinic settings and configurations.
+
+### 3. Patient Management
+
+- Register and manage patient records.
+- Automatically generated unique Patient IDs.
+- Patient ID format: `SSDC-YYYY-0001`.
+- Mandatory age field.
+- Indian mobile number validation.
+- Duplicate mobile number detection.
+- Patient medical and treatment history.
+- Patient record PDF generation.
+- Excel export.
+
+### 4. Appointment Management
+
+- Online and manually created appointments.
+- Live appointment slot availability.
+- Day, week, and month calendar views.
+- Reschedule and cancel appointments.
+- Appointment status management:
+  - Scheduled
+  - Visited
+  - Not Visited
+  - Cancelled
+  - Rescheduled
+- Follow-up tracking:
+  - Upcoming
+  - Due Today
+  - Overdue
+  - Completed
+- Automated appointment reminders and notifications.
+- Database-level protection against double booking.
+
+### 5. Treatment Management
+
+- Record treatments against Patient IDs.
+- Automatically load patient information.
+- Treatment and clinical notes.
+- Dentist and tooth information.
+- Treatment cost and status.
+- Medication details and pricing.
+- Next-visit date and follow-up scheduling.
+- Track whether a treatment has been billed.
+
+### 6. Billing and Invoice Management
+
+- Generate invoices using Patient IDs.
+- Automatically fetch eligible unbilled treatments.
+- Prevent duplicate billing of treatments.
+- Add manual billing items.
+- Separate additional expenses and laboratory charges.
+- Add medication charges.
+- Apply discounts and additional charges.
+- Support advance and partial payments.
+- Generate printable PDF invoices and receipts.
+- Email invoices with PDF attachments.
+- Maintain invoice email history.
+
+### 7. Payment Management
+
+- Record patient payments.
+- Track cash, UPI, card, and online payment methods.
+- View payment transaction history.
+- Track outstanding balances.
+- Generate outstanding payment statements.
+- Payment analytics and financial reports for Admin users.
+- Excel export for payment records.
+- Refund and payment reversal management with audit history.
+
+### 8. Notifications and Communication
+
+- Appointment-related SMS notifications.
+- Booking acknowledgement and reminder messages.
+- Email invoices to registered patient email addresses.
+- Admin password reset through email.
+- Notification history with read/unread status.
+- SMS delivery attempt logs.
+- Support for Fast2SMS, MSG91, Twilio, and log-only mode.
+
+### 9. Staff and Admin Permissions
+
+The application provides role-based access control.
+
+**Admin**
+- Full access to clinic operations.
+- Complete financial analytics.
+- Payment and revenue reports.
+- Staff and user management.
+- Clinic settings and backups.
+- Refunds and payment reversals.
+
+**Staff**
+- Manage patients.
+- Manage appointments.
+- Manage treatments.
+- Create invoices and receipts.
+- Record patient payments.
+- View today's collection and outstanding balances.
+- Access patient payment history.
+
+Financial analytics and restricted administrative operations are protected by backend permissions.
+
+---
+
+## 🛠️ Technology Stack
+
+| Layer | Technologies |
+|---|---|
+| Frontend | React 19, Vite |
+| Routing | React Router 7 |
+| Styling | Tailwind CSS 3 |
+| Charts | Recharts |
+| Icons | Lucide React |
+| Backend | Node.js, Express 5 |
+| Database | PostgreSQL |
+| Development Database | PGlite |
+| Authentication | JSON Web Token (JWT) |
+| Password Security | bcryptjs |
+| Validation | Zod |
+| Email | Nodemailer |
+| PDF Generation | PDFKit |
+| Excel Export | ExcelJS |
+| File Uploads | Multer |
+| Image Hosting | Cloudinary (optional) |
+| Security | Helmet, CORS, Express Rate Limit |
+| Logging | Morgan |
+| Scheduled Tasks | node-cron |
+| Deployment | Vercel |
+
+---
+
+## 📦 Dependencies
+
+The following packages are used in the project.
+
+### Frontend Dependencies
+
+Located in `client/package.json`.
+
+| Package | Purpose |
+|---|---|
+| `react` | Frontend UI development |
+| `react-dom` | React rendering |
+| `react-router-dom` | Client-side routing |
+| `react-helmet-async` | SEO metadata management |
+| `lucide-react` | Icon library |
+| `recharts` | Charts and data visualization |
+
+### Frontend Development Dependencies
+
+| Package | Purpose |
+|---|---|
+| `vite` | Frontend development server and build tool |
+| `@vitejs/plugin-react` | React integration with Vite |
+| `tailwindcss` | Utility-first CSS framework |
+| `postcss` | CSS processing |
+| `autoprefixer` | CSS vendor prefixing |
+| `oxlint` | Code linting |
+| `@types/react` | React type definitions |
+| `@types/react-dom` | React DOM type definitions |
+
+### Backend Dependencies
+
+Located in `server/package.json`.
+
+| Package | Purpose |
+|---|---|
+| `express` | Backend API framework |
+| `pg` | PostgreSQL database connection |
+| `@electric-sql/pglite` | Embedded PostgreSQL-compatible development database |
+| `bcryptjs` | Password hashing |
+| `jsonwebtoken` | JWT authentication |
+| `cookie-parser` | Cookie handling |
+| `cors` | Cross-origin resource sharing |
+| `dotenv` | Environment variable management |
+| `zod` | Data validation |
+| `helmet` | HTTP security headers |
+| `express-rate-limit` | API rate limiting |
+| `compression` | Response compression |
+| `morgan` | HTTP request logging |
+| `multer` | File uploads |
+| `cloudinary` | Optional cloud image storage |
+| `exceljs` | Excel file generation and export |
+| `pdfkit` | PDF generation |
+| `nodemailer` | Email delivery |
+| `node-cron` | Scheduled background tasks |
+
+### Backend Development Dependencies
+
+| Package | Purpose |
+|---|---|
+| `smtp-server` | SMTP testing during development |
+
+---
+
+## ⚙️ Installation and Setup
+
+### Prerequisites
+
+Install the following before running the project:
+
+- Node.js 20 or newer
+- npm
+- Git
+- PostgreSQL (for persistent PostgreSQL database usage)
+
+### 1. Clone the Repository
+
+```bash
+git clone https://github.com/prabhatsingh01/Stay-Smile-Dental-Clinic.git
+```
+
+### 2. Open the Project
+
+```bash
+cd Stay-Smile-Dental-Clinic
+```
+
+### 3. Install All Dependencies
+
+```bash
+npm run install:all
+```
+
+This installs dependencies for both the frontend and backend.
+
+### 4. Configure Environment Variables
+
+Create the backend environment file:
+
+**Windows:**
+```bash
+copy server\.env.example server\.env
+```
+
+**macOS/Linux:**
+```bash
+cp server/.env.example server/.env
+```
+
+Open `server/.env` and configure the required values.
+
+### 5. Start the Development Server
+
+From the project root:
+
+```bash
+npm run dev
+```
+
+The application will run at:
+
+| Service | URL |
+|---|---|
+| Public Website | http://localhost:5173 |
+| Admin Login | http://localhost:5173/admin/login |
+| Staff Login | http://localhost:5173/staff/login |
+| Backend API | http://localhost:5000 |
+
+---
+
+## 🗄️ Database Configuration
+
+The project uses PostgreSQL for persistent data storage.
+
+During development, if `DATABASE_URL` is empty, the application automatically uses PGlite as an embedded PostgreSQL-compatible database.
+
+### PostgreSQL Setup
+
+Create a PostgreSQL database:
+
+```sql
+CREATE DATABASE staysmile;
+```
+
+Configure the connection string in `server/.env`:
+
+```env
+DATABASE_URL=postgres://postgres:YOUR_PASSWORD@localhost:5432/staysmile
+```
+
+For hosted PostgreSQL providers such as Neon, Supabase, Render, or AWS RDS, use the connection string provided by your database provider. Add `?sslmode=require` when required by the provider.
+
+### Database Schema
+
+The database schema is maintained in:
+
+```text
+server/src/db/schema.sql
+```
+
+Tables, indexes, and default settings are initialized automatically when the server starts. The schema is designed to be safe to run repeatedly.
+
+**Note:** This project does not use Prisma or Sequelize migrations. When changing the database structure, review and update `server/src/db/schema.sql` and the corresponding backend database logic.
+
+---
+
+## 🔐 Environment Variables
+
+Configure these variables in `server/.env`.
+
+| Variable | Purpose |
+|---|---|
+| `NODE_ENV` | Application environment |
+| `PORT` | Backend server port |
+| `CLIENT_ORIGIN` | Frontend URL for CORS |
+| `CLINIC_TIMEZONE` | Clinic timezone (default: `Asia/Kolkata`) |
+| `APP_URL` | Application URL used in password-reset links |
+| `DATABASE_URL` | PostgreSQL connection string |
+| `JWT_SECRET` | Secret key for authentication |
+| `JWT_EXPIRES` | JWT session expiration |
+| `ADMIN_NAME` | Initial admin name |
+| `ADMIN_EMAIL` | Initial admin email |
+| `ADMIN_PASSWORD` | Initial admin password |
+| `SETTINGS_ENCRYPTION_KEY` | Encryption key for stored SMTP credentials |
+| `SMTP_HOST` | SMTP server hostname |
+| `SMTP_PORT` | SMTP server port |
+| `SMTP_SECURE` | SMTP secure connection setting |
+| `SMTP_USER` | SMTP username |
+| `SMTP_PASS` | SMTP password or app password |
+| `SMTP_FROM_EMAIL` | Sender email address |
+| `SMTP_FROM_NAME` | Sender display name |
+| `CLOUDINARY_URL` | Optional Cloudinary connection URL |
+| `SMS_PROVIDER` | SMS provider: `log`, `fast2sms`, `msg91`, or `twilio` |
+| `FAST2SMS_API_KEY` | Fast2SMS API key |
+| `MSG91_AUTH_KEY` | MSG91 authentication key |
+| `MSG91_SENDER_ID` | MSG91 sender ID |
+| `MSG91_TEMPLATE_ID` | MSG91 template ID |
+| `TWILIO_ACCOUNT_SID` | Twilio account SID |
+| `TWILIO_AUTH_TOKEN` | Twilio authentication token |
+| `TWILIO_FROM` | Twilio sender number |
+
+**Security:** Never upload `.env` files, database passwords, JWT secrets, SMTP passwords, or SMS API keys to GitHub.
+
+For production, configure environment variables in your hosting provider's project settings.
+
+---
+
+## 📧 Email Configuration
+
+The system supports SMTP email delivery for:
+
+- Invoice emails with PDF attachments.
+- Admin password reset links.
+- Email verification and testing.
+
+Gmail can be configured using a Google App Password.
+
+1. Enable 2-Step Verification on the Google account.
+2. Generate an App Password.
+3. Open the Admin Dashboard.
+4. Navigate to **Backup & Settings → Email (SMTP)**.
+5. Enter the SMTP details and save.
+6. Verify the connection and send a test email.
+
+---
+
+## 📱 SMS Configuration
+
+The application supports:
+
+- Fast2SMS
+- MSG91
+- Twilio
+- Log-only development mode
+
+For Indian commercial SMS, configure the required DLT entity, sender ID, and approved message templates with the relevant telecom provider.
+
+SMS can be configured under:
+
+**Admin Dashboard → Backup & Settings → SMS**
+
+Use log-only mode during development if SMS credentials are not configured.
+
+---
+
+## 🚀 Production Deployment
+
+The project supports deployment using GitHub and Vercel.
+
+For detailed deployment instructions, refer to:
+
+**[DEPLOY-VERCEL.md](DEPLOY-VERCEL.md)**
+
+Before production deployment:
+
+- Configure a hosted PostgreSQL database.
+- Set `DATABASE_URL`.
+- Configure a strong `JWT_SECRET`.
+- Set `NODE_ENV=production`.
+- Configure `CLIENT_ORIGIN` and `APP_URL`.
+- Configure SMTP credentials if email delivery is required.
+- Configure SMS credentials if SMS delivery is required.
+- Add all environment variables to Vercel.
+- Redeploy after changing production environment variables.
+
+### Build the Frontend
+
+```bash
+npm run build
+```
+
+### Start the Backend
+
+```bash
+npm start
+```
+
+For a traditional Node.js server, the application serves the built frontend and backend API from the production server.
+
+---
+
+## 🧪 Testing
+
+Run the automated backend tests:
+
+```bash
+npm test
+```
+
+The test suite covers key application functionality, including:
+
+- Authentication and authorization.
+- Appointment booking rules.
+- Double-booking prevention.
+- Patient ID generation.
+- Duplicate patient validation.
+- Appointment workflows.
+- Follow-up management.
+- Billing and payments.
+- Refunds and reversals.
+- Dashboard data.
+- Notifications.
+- Reports and exports.
+- PDF and Excel generation.
+- Staff permissions.
+
+---
+
+## 📁 Project Structure
+
+```text
+Stay-Smile-Dental-Clinic/
+│
+├── client/
+│   ├── public/
+│   ├── scripts/
+│   ├── src/
+│   │   ├── components/
+│   │   ├── data/
+│   │   └── pages/
+│   │       ├── site/
+│   │       └── admin/
+│   ├── package.json
+│   └── vite.config.js
+│
+├── server/
+│   ├── src/
+│   │   ├── db/
+│   │   │   └── schema.sql
+│   │   ├── routes/
+│   │   ├── services/
+│   │   └── server.js
+│   ├── test/
+│   ├── uploads/
+│   ├── package.json
+│   └── .env.example
+│
+├── scripts/
+│   └── dev.mjs
+│
+├── DEPLOY-VERCEL.md
+├── package.json
+├── README.md
+└── .gitignore
+```
+
+---
+
+## 🔒 Security
+
+Security features include:
+
+- JWT-based authentication.
+- HTTP-only authentication cookies.
+- Password hashing using bcryptjs.
+- Backend role-based access control.
+- Request validation using Zod.
+- Rate limiting.
+- Secure HTTP headers using Helmet.
+- Protected admin operations.
+- Encrypted SMTP password storage.
+- Secure, single-use admin password reset tokens.
+
+---
+
+## 💾 Backup and Data Management
+
+- Admin-accessible JSON database backup.
+- Audit log for important administrative actions.
+- PostgreSQL backup support.
+- Patient and financial record exports.
+- Uploaded image and document management.
+
+For PostgreSQL backups, use:
+
+```bash
+pg_dump "$DATABASE_URL" -Fc -f staysmile-backup.dump
+```
+
+---
+
+## 📍 Clinic Information
+
+**Stay Smile Dental Care – Dr. Bandana Kumari**
+
+Mayur Vihar Phase III, Delhi, India.
+
+Website: [Stay Smile Dental Care](https://clinic.staysmiledentalcare.com/)
+
+GitHub Repository: [Stay-Smile-Dental-Clinic](https://github.com/prabhatsingh01/Stay-Smile-Dental-Clinic)
+
+---
+
+## 👨‍💻 Development
+
+This project is developed to support the digital operations of Stay Smile Dental Care, bringing the public clinic website and internal clinic management workflows together in one application.
+
+Contributions, improvements, and feature suggestions are welcome.
+
+---
+
+## 📄 License
+
+The backend package currently declares the ISC license. Please confirm the intended licensing terms for the complete project before redistributing or reusing the repository.
