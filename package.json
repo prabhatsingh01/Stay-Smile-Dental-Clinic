@@ -1,0 +1,12 @@
+{
+  "name": "stay-smile-dental",
+  "private": true,
+  "description": "Stay Smile Dental Care website and clinic management system",
+  "scripts": {
+    "install:all": "npm install --prefix server && npm install --prefix client",
+    "dev": "node scripts/dev.mjs",
+    "build": "npm run build --prefix client",
+    "start": "npm start --prefix server",
+    "test": "npm test --prefix server"
+  }
+}

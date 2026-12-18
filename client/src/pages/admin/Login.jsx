@@ -1,0 +1,88 @@
+import { useState } from 'react';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { ArrowLeft, Loader2, LockKeyhole, ShieldCheck, Users } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext.jsx';
+import { Logo } from '../../components/site/ui.jsx';
+
+export default function Login({ portal = 'admin' }) {
+  const { user, login } = useAuth();
+  const [form, setForm] = useState({ email: '', password: '' });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const navigate = useNavigate();
+  const location = useLocation();
+  const isAdmin = portal === 'admin';
+
+  if (user) return <Navigate to={location.state?.from || '/admin'} replace />;
+
+  async function submit(e) {
+    e.preventDefault();
+    if (!form.email || !form.password) return setError('Enter your email and password.');
+    setBusy(true);
+    setError('');
+    try {
+      await login(form.email.trim(), form.password, portal);
+      navigate(location.state?.from || '/admin', { replace: true });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="grid min-h-screen lg:grid-cols-2">
+      <title>{`${isAdmin ? 'Admin' : 'Staff'} Login | Stay Smile Dental Care`}</title>
+      <meta name="robots" content="noindex" />
+      <div className="relative hidden overflow-hidden bg-brand-700 p-12 text-white lg:flex lg:flex-col lg:justify-between">
+        <div className="pointer-events-none absolute -right-24 -top-24 h-96 w-96 rounded-full bg-white/10 blur-3xl" />
+        <Logo light />
+        <div className="relative">
+          <h1 className="text-4xl font-extrabold text-white">Clinic management</h1>
+          <p className="mt-4 max-w-md text-brand-100">Patients, appointments, treatments, billing and reports for Stay Smile Dental Care in one secure place.</p>
+          <ul className="mt-8 space-y-3 text-sm text-brand-50">
+            {['Appointment reminders and follow-ups', 'Invoices, receipts and invoice emails', 'Excel exports and printable records'].map((t) => (
+              <li key={t} className="flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-brand-300" /> {t}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <p className="relative text-xs text-brand-200/70">Authorised clinic staff only.</p>
+      </div>
+      <div className="flex items-center justify-center bg-page p-6">
+        <div className="w-full max-w-md">
+          <Link to="/" className="mb-8 inline-flex items-center gap-2 text-sm font-semibold text-slate-500 hover:text-brand-700">
+            <ArrowLeft className="h-4 w-4" /> Back to website
+          </Link>
+          <form onSubmit={submit} className="admin-card p-8" noValidate>
+            <span className="grid h-12 w-12 place-items-center rounded-2xl bg-brand-50 text-brand-700">{isAdmin ? <LockKeyhole className="h-6 w-6" /> : <Users className="h-6 w-6" />}</span>
+            <h2 className="mt-5 text-2xl font-extrabold">{isAdmin ? 'Admin sign in' : 'User-Staff sign in'}</h2>
+            <p className="mt-1 text-sm text-slate-500">{isAdmin ? 'For clinic administrators.' : 'For reception and clinic staff.'}</p>
+            <div className="mt-6 space-y-4">
+              <div>
+                <label className="label" htmlFor="l-email">Email</label>
+                <input id="l-email" type="email" className="input" autoComplete="username" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+              </div>
+              <div>
+                <div className="flex items-center justify-between">
+                  <label className="label" htmlFor="l-pass">Password</label>
+                  {isAdmin && <Link to="/admin/forgot-password" className="mb-1.5 text-xs font-semibold text-brand-700 hover:underline">Forgot password?</Link>}
+                </div>
+                <input id="l-pass" type="password" className="input" autoComplete="current-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+              </div>
+              {!isAdmin && <p className="text-xs text-slate-500">Forgot your password? Ask the clinic administrator to reset it.</p>}
+              {error && <p className="rounded-lg bg-danger-light px-3 py-2 text-sm text-danger" role="alert">{error}</p>}
+              <button className="btn-primary w-full" disabled={busy}>
+                {busy && <Loader2 className="h-4 w-4 animate-spin" />} Sign in
+              </button>
+            </div>
+            <p className="mt-6 text-center text-sm text-slate-500">
+              {isAdmin ? <>Clinic staff? <Link to="/staff/login" className="font-semibold text-brand-700">User-Staff login</Link></> : <>Administrator? <Link to="/admin/login" className="font-semibold text-brand-700">Admin login</Link></>}
+            </p>
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+}
