@@ -55,8 +55,8 @@ export default function Enquiries() {
             onChange={setStatus}
             tabs={[{ key: '', label: 'All', count: s.total }, ...STATUS_OPTIONS.map(([key, label]) => ({ key, label, count: s[key] }))]}
           />
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <SearchBox value={search} onChange={setSearch} placeholder="Name, mobile, email, subject, message or ENQ ID" className="sm:col-span-2" />
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <SearchBox value={search} onChange={setSearch} placeholder="Name, mobile, email, subject, message or ENQ ID" className="col-span-2" />
             <label className="block">
               <span className="sr-only">From date</span>
               <input type="date" className="input" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} aria-label="From date" />

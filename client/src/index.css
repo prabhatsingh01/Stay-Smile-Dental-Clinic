@@ -80,11 +80,40 @@
   .no-print { display: none !important; }
 }
 
-.reveal { opacity: 0; transform: translateY(18px); transition: opacity .7s ease, transform .7s ease; }
-.reveal.in { opacity: 1; transform: none; }
+/* Scroll reveal only on larger screens. On phones content shows at once: fading sections in while the user
+   scrolls looked like blank, lagging pages on slower devices. */
+@media (min-width: 768px) {
+  .reveal { opacity: 0; transform: translateY(18px); transition: opacity .5s ease, transform .5s ease; }
+  .reveal.in { opacity: 1; transform: none; }
+}
 @media (prefers-reduced-motion: reduce) {
   .reveal { opacity: 1; transform: none; transition: none; }
   html { scroll-behavior: auto; }
 }
 .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
 .scrollbar-thin::-webkit-scrollbar-thumb { background: rgb(var(--brand-200)); border-radius: 9999px; }
+
+/* Phones and tablets: admin tables turn into stacked cards (one card per row, "Label  value" lines) instead of a wide table
+   that has to be scrolled sideways. The labels come from the table's own header cells (see useStackedTables). */
+@media (max-width: 1023px) {
+  .table-wrap > .tbl { min-width: 0; width: 100%; }
+  .table-wrap > .tbl thead { display: none; }
+  .table-wrap > .tbl tbody { display: grid; gap: 0.625rem; padding: 0.125rem 0; }
+  .table-wrap > .tbl tbody tr { display: block; border: 1px solid rgb(var(--border)); border-radius: 0.875rem; background: #fff; padding: 0.5rem 0.875rem; box-shadow: 0 1px 2px rgb(15 23 42 / 0.04); }
+  .table-wrap > .tbl tbody td { display: block; border: 0; padding: 0.375rem 0; text-align: right; white-space: normal; overflow-wrap: anywhere; }
+  .table-wrap > .tbl tbody td + td { border-top: 1px dashed rgb(226 232 240); }
+  .table-wrap > .tbl tbody td::before { content: attr(data-label); float: left; max-width: 45%; margin-right: 0.75rem; text-align: left; font-size: 11px; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; color: rgb(100 116 139); line-height: 1.5rem; }
+  .table-wrap > .tbl tbody td:not([data-label])::before, .table-wrap > .tbl tbody td[data-label=""]::before { content: none; }
+  .table-wrap > .tbl tbody td::after { content: ""; display: table; clear: both; }
+  .table-wrap > .tbl tbody td[colspan] { text-align: center; }
+  .table-wrap > .tbl tbody td .flex.justify-end { flex-wrap: wrap; }
+  .table-wrap > .tbl tfoot tr { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem; padding: 0.5rem 0.25rem; }
+  .table-wrap > .tbl tfoot td { border: 0; padding: 0; white-space: normal; }
+}
+
+/* Phones: 16px text in form fields stops iPhones from zooming the page in when a field is tapped,
+   and date fields may shrink inside two-column filter rows. */
+@media (max-width: 767px) {
+  input.input, select.input, textarea.input, .input input { font-size: 16px; }
+  input[type='date'].input, input[type='time'].input { min-width: 0; }
+}

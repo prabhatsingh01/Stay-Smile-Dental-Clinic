@@ -1,17 +1,31 @@
-import { Route, Routes } from 'react-router-dom';
+import { lazy } from 'react';
+import { Link, Route, Routes } from 'react-router-dom';
 import AdminLayout from '../../components/admin/AdminLayout.jsx';
-import Dashboard from './Dashboard.jsx';
-import { PatientForm, PatientHistory, PatientProfile, PatientsList } from './Patients.jsx';
-import Appointments, { CalendarView } from './Appointments.jsx';
-import Treatments from './Treatments.jsx';
-import { InvoiceForm, InvoicesList, InvoiceView, Outstanding } from './Billing.jsx';
-import Payments from './Payments.jsx';
-import Reports from './Reports.jsx';
-import Notifications from './Notifications.jsx';
-import Enquiries from './Enquiries.jsx';
-import Settings from './Settings.jsx';
 import { Empty } from '../../components/admin/ui.jsx';
-import { Link } from 'react-router-dom';
+
+// Each admin section is its own chunk, so a phone only downloads and runs the code for the page that is open
+// (the charts library, for example, is only loaded on the Payments page).
+const pick = (load, name) => lazy(() => load().then((m) => ({ default: m[name] })));
+const patients = () => import('./Patients.jsx');
+const appointments = () => import('./Appointments.jsx');
+const billing = () => import('./Billing.jsx');
+const Dashboard = lazy(() => import('./Dashboard.jsx'));
+const PatientsList = pick(patients, 'PatientsList');
+const PatientForm = pick(patients, 'PatientForm');
+const PatientProfile = pick(patients, 'PatientProfile');
+const PatientHistory = pick(patients, 'PatientHistory');
+const Appointments = lazy(appointments);
+const CalendarView = pick(appointments, 'CalendarView');
+const Treatments = lazy(() => import('./Treatments.jsx'));
+const InvoicesList = pick(billing, 'InvoicesList');
+const InvoiceForm = pick(billing, 'InvoiceForm');
+const InvoiceView = pick(billing, 'InvoiceView');
+const Outstanding = pick(billing, 'Outstanding');
+const Payments = lazy(() => import('./Payments.jsx'));
+const Reports = lazy(() => import('./Reports.jsx'));
+const Notifications = lazy(() => import('./Notifications.jsx'));
+const Enquiries = lazy(() => import('./Enquiries.jsx'));
+const Settings = lazy(() => import('./Settings.jsx'));
 
 export default function AdminApp() {
   return (

@@ -92,10 +92,10 @@ export function SectionHeading({ eyebrow, title, text, center = true, className 
 export function PageHero({ eyebrow, title, text, image, children }) {
   return (
     <section className="relative overflow-hidden bg-gradient-to-br from-sky-50 via-white to-brand-50">
-      <div className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-brand-100/60 blur-3xl" />
-      <div className="pointer-events-none absolute -bottom-32 -left-20 h-72 w-72 rounded-full bg-sky-100 blur-3xl" />
+      <div className="pointer-events-none absolute -right-24 -top-24 hidden md:block h-80 w-80 rounded-full bg-brand-100/60 blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-32 -left-20 hidden md:block h-72 w-72 rounded-full bg-sky-100 blur-3xl" />
       <div className="container-x relative grid items-center gap-10 py-14 sm:py-20 lg:grid-cols-2">
-        <div className="animate-fade-up">
+        <div className="md:animate-fade-up">
           {eyebrow && <span className="eyebrow">{eyebrow}</span>}
           <h1 className="mt-4 text-4xl font-extrabold leading-tight sm:text-5xl">{title}</h1>
           {text && <p className="mt-5 max-w-xl text-lg leading-relaxed text-ink-soft">{text}</p>}

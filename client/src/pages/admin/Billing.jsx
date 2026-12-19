@@ -23,9 +23,9 @@ export function InvoicesList() {
     <div>
       <PageHeader title="Billing & Invoices" subtitle="Create, print and track treatment bills" actions={<Link to="/admin/billing/new" className="btn-primary btn-sm"><FilePlus2 className="h-4 w-4" /> Create New Bill</Link>} />
       <div className="admin-card">
-        <div className="grid gap-3 border-b border-slate-100 p-4 md:grid-cols-5">
-          <SearchBox value={search} onChange={setSearch} placeholder="Invoice no., patient, Patient ID or mobile" className="md:col-span-2" />
-          <select className="input" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })} aria-label="Status">
+        <div className="grid grid-cols-2 gap-3 border-b border-slate-100 p-4 md:grid-cols-5">
+          <SearchBox value={search} onChange={setSearch} placeholder="Invoice no., patient, Patient ID or mobile" className="col-span-2" />
+          <select className="input col-span-2 md:col-span-1" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })} aria-label="Status">
             <option value="">All statuses</option>
             <option value="unpaid">Unpaid</option>
             <option value="partial">Partially paid</option>
@@ -684,7 +684,7 @@ export function InvoiceView() {
           </>
         }
       />
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <StatCard label="Total invoice amount" value={inr(inv.total, 2)} icon={FileText} />
         <StatCard label="Amount received" value={inr(inv.amount_paid, 2)} icon={Wallet} tone="green" />
         <StatCard label="Remaining balance" value={inr(Math.max(0, inv.balance), 2)} icon={Receipt} tone="red" />

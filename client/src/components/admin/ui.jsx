@@ -165,15 +165,15 @@ export function StatCard({ label, value, sub, icon: I, tone = 'teal', onClick })
   };
   const Tag = onClick ? 'button' : 'div';
   return (
-    <Tag type={onClick ? 'button' : undefined} onClick={onClick} className={`admin-card group flex items-center gap-4 p-4 text-left ${onClick ? 'transition hover:-translate-y-0.5 hover:shadow-card' : ''}`}>
+    <Tag type={onClick ? 'button' : undefined} onClick={onClick} className={`admin-card group flex min-w-0 flex-col items-start gap-2 p-3 text-left sm:flex-row sm:items-center sm:gap-4 sm:p-4 ${onClick ? 'transition hover:-translate-y-0.5 hover:shadow-card' : ''}`}>
       {I && (
-        <span className={`grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-gradient-to-br ${tones[tone]} text-white shadow-sm`}>
+        <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br ${tones[tone]} text-white shadow-sm sm:h-12 sm:w-12 sm:rounded-2xl`}>
           <I className="h-5 w-5" />
         </span>
       )}
-      <span className="min-w-0">
+      <span className="min-w-0 max-w-full">
         <span className="block text-xs font-medium leading-snug text-slate-500">{label}</span>
-        <span className="block break-words font-display text-xl font-extrabold leading-tight text-ink">{value}</span>
+        <span className="block break-words font-display text-lg sm:text-xl font-extrabold leading-tight text-ink">{value}</span>
         {sub && <span className="block truncate text-[11px] text-slate-400">{sub}</span>}
       </span>
     </Tag>
@@ -218,7 +218,7 @@ export function Modal({ open, onClose, title, children, footer, size = 'md' }) {
   if (!open) return null;
   const w = { sm: 'max-w-md', md: 'max-w-xl', lg: 'max-w-3xl', xl: 'max-w-5xl' }[size];
   return createPortal(
-    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-ink/40 p-0 backdrop-blur-sm sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
+    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-ink/50 p-0 sm:items-center md:backdrop-blur-sm sm:p-4" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
       <div className={`flex max-h-[94vh] w-full ${w} animate-fade-up flex-col rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl`}>
         <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-6 py-4">
           <h2 className="font-display text-lg font-bold">{title}</h2>

@@ -54,8 +54,8 @@ export default function Appointments({ forcedView }) {
       />
       {!forcedView && <Tabs tabs={VIEWS} value={view} onChange={(k) => setParams({ view: k })} />}
       <div className="admin-card mt-4">
-        <div className="grid gap-3 border-b border-slate-100 p-4 md:grid-cols-6">
-          <SearchBox value={search} onChange={setSearch} placeholder="Patient, Patient ID, mobile or treatment" className="md:col-span-2" />
+        <div className="grid grid-cols-2 gap-3 border-b border-slate-100 p-4 md:grid-cols-6">
+          <SearchBox value={search} onChange={setSearch} placeholder="Patient, Patient ID, mobile or treatment" className="col-span-2" />
           <select className="input" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })} aria-label="Status">
             <option value="">All statuses</option>
             {['scheduled', 'visited', 'not_visited', 'cancelled', 'rescheduled', 'follow_up', 'overdue'].map((s) => (
@@ -179,8 +179,8 @@ export function CalendarView() {
             <button type="button" className="btn-ghost btn-sm" onClick={() => step(1)} aria-label="Next"><ChevronRight className="h-4 w-4" /></button>
           </div>
           <h2 className="font-display font-bold">{title}</h2>
-          <div className="ml-auto flex items-center gap-2">
-            <select className="input w-auto py-1.5" value={doctor} onChange={(e) => setDoctor(e.target.value)} aria-label="Dentist">
+          <div className="flex w-full min-w-0 items-center gap-2 sm:ml-auto sm:w-auto">
+            <select className="input min-w-0 flex-1 py-1.5 sm:w-auto sm:flex-none" value={doctor} onChange={(e) => setDoctor(e.target.value)} aria-label="Dentist">
               <option value="">All dentists</option>
               {settings.doctors.map((d) => <option key={d}>{d}</option>)}
             </select>

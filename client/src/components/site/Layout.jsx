@@ -61,7 +61,7 @@ function Navbar() {
           </span>
         </div>
       </div>
-      <nav className={`border-b transition-all ${scrolled ? 'border-slate-100 bg-white/90 shadow-sm backdrop-blur-lg' : 'border-transparent bg-white'}`} aria-label="Main">
+      <nav className={`border-b transition-all ${scrolled ? 'border-slate-100 bg-white shadow-sm md:bg-white/90 md:backdrop-blur-lg' : 'border-transparent bg-white'}`} aria-label="Main">
         <div className="container-x flex h-[72px] items-center justify-between gap-4">
           <Link to="/" aria-label="Stay Smile Dental Care home">
             <Logo />
@@ -93,7 +93,7 @@ function Navbar() {
 
       {/* Mobile drawer */}
       <div className={`fixed inset-0 z-50 xl:hidden transition-[visibility] duration-300 ${open ? 'visible' : 'pointer-events-none invisible'}`} aria-hidden={!open}>
-        <div className={`absolute inset-0 bg-ink/40 backdrop-blur-sm transition-opacity ${open ? 'opacity-100' : 'opacity-0'}`} onClick={() => setOpen(false)} />
+        <div className={`absolute inset-0 bg-ink/50 transition-opacity md:backdrop-blur-sm ${open ? 'opacity-100' : 'opacity-0'}`} onClick={() => setOpen(false)} />
         <div className={`absolute right-0 top-0 flex h-full w-[86%] max-w-sm flex-col bg-white shadow-2xl transition-transform duration-300 ${open ? 'translate-x-0' : 'translate-x-full'}`}>
           <div className="flex items-center justify-between border-b border-slate-100 p-4">
             <Logo />
@@ -149,7 +149,7 @@ function Footer() {
   const socials = Object.entries(c.social || {}).filter(([, url]) => url);
   return (
     <footer className="relative overflow-hidden bg-brand-950 text-brand-50">
-      <div className="pointer-events-none absolute -right-20 top-0 h-72 w-72 rounded-full bg-brand-700/30 blur-3xl" />
+      <div className="pointer-events-none absolute -right-20 top-0 hidden md:block h-72 w-72 rounded-full bg-brand-700/30 blur-3xl" />
       <div className="container-x relative grid gap-10 py-16 md:grid-cols-2 lg:grid-cols-4">
         <div>
           <Logo light />

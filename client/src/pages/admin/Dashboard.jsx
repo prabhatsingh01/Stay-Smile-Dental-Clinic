@@ -91,7 +91,7 @@ export default function Dashboard() {
         </section>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <StatCard label="Total Patients" value={s.total_patients} sub={`${s.new_patients_today} today · ${s.new_patients_month} this month`} icon={Users} onClick={() => navigate('/admin/patients')} />
         <StatCard label="Today's Appointments" value={s.today_appointments} icon={CalendarCheck} tone="sky" onClick={() => navigate('/admin/appointments?view=today')} />
         <StatCard label="Upcoming Appointments" value={s.upcoming_appointments} icon={CalendarClock} tone="purple" onClick={() => navigate('/admin/appointments?view=upcoming')} />

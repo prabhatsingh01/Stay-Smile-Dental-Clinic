@@ -1,13 +1,16 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 
+// Local API address for the dev proxy (override with VITE_API_PROXY to point at another local server).
+const api = process.env.VITE_API_PROXY || "http://localhost:5000";
+
 export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
     proxy: {
-      '/api': 'http://localhost:5000',
-      '/uploads': 'http://localhost:5000',
+      '/api': api,
+      '/uploads': api,
     },
   },
   build: {

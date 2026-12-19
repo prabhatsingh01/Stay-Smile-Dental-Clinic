@@ -9,10 +9,10 @@ function Hero() {
   const { rating: r } = useSettings();
   return (
     <section className="relative overflow-hidden bg-gradient-to-br from-sky-50 via-white to-brand-50">
-      <div className="pointer-events-none absolute -right-32 -top-40 h-[30rem] w-[30rem] rounded-full bg-brand-100/70 blur-3xl" />
-      <div className="pointer-events-none absolute -bottom-40 -left-32 h-96 w-96 rounded-full bg-sky-100 blur-3xl" />
+      <div className="pointer-events-none absolute -right-32 -top-40 hidden md:block h-[30rem] w-[30rem] rounded-full bg-brand-100/70 blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-40 -left-32 hidden md:block h-96 w-96 rounded-full bg-sky-100 blur-3xl" />
       <div className="container-x relative grid items-center gap-12 py-14 sm:py-20 lg:grid-cols-2 lg:py-24">
-        <div className="animate-fade-up">
+        <div className="md:animate-fade-up">
           <span className="eyebrow">
             <Sparkles className="h-3.5 w-3.5" /> Dental Clinic · Mayur Vihar Phase III, Delhi
           </span>
@@ -36,7 +36,7 @@ function Hero() {
               [Stethoscope, 'Experienced dental care', 'Led by Dr. Bandana Kumari'],
               [HeartPulse, 'Patient-focused treatment', 'Personalised for you'],
             ].map(([I, a, b]) => (
-              <li key={a} className="flex items-start gap-3 rounded-2xl bg-white/80 p-3.5 shadow-card backdrop-blur">
+              <li key={a} className="flex items-start gap-3 rounded-2xl bg-white/90 p-3.5 shadow-card md:bg-white/80 md:backdrop-blur">
                 <I className="mt-0.5 h-5 w-5 shrink-0 text-brand-700" />
                 <span className="text-sm leading-tight">
                   <b className="block font-semibold text-ink">{a}</b>
@@ -46,7 +46,7 @@ function Hero() {
             ))}
           </ul>
         </div>
-        <div className="relative animate-fade-up [animation-delay:150ms]">
+        <div className="relative md:animate-fade-up md:[animation-delay:150ms]">
           <div className="relative overflow-hidden rounded-[2.5rem] shadow-soft">
             <img
               src={img(PHOTOS.hero, 1200)}
@@ -61,7 +61,7 @@ function Hero() {
             />
             <div className="absolute inset-0 bg-gradient-to-t from-brand-950/40 via-transparent" />
           </div>
-          <div className="absolute -bottom-6 left-4 animate-float sm:-left-6">
+          <div className="absolute -bottom-6 left-4 md:animate-float sm:-left-6">
             <RatingBadge />
           </div>
           <div className="absolute -right-2 top-8 hidden rounded-2xl bg-white p-4 shadow-soft sm:block">

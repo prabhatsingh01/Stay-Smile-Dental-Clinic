@@ -63,8 +63,8 @@ export function PatientsList() {
         }
       />
       <div className="admin-card">
-        <div className="grid gap-3 border-b border-slate-100 p-4 md:grid-cols-6">
-          <SearchBox value={search} onChange={setSearch} placeholder="Patient ID, name or mobile" className="md:col-span-2" />
+        <div className="grid grid-cols-2 gap-3 border-b border-slate-100 p-4 md:grid-cols-6">
+          <SearchBox value={search} onChange={setSearch} placeholder="Patient ID, name or mobile" className="col-span-2" />
           <select className="input" value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })} aria-label="Status">
             <option value="">All statuses</option>
             <option value="active">Active</option>

@@ -88,7 +88,7 @@ export default function Payments() {
           {!todayInfo.data ? (
             <Loading />
           ) : (
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
               <StatCard label="Today's Collection" value={inr(todayInfo.data.today_collection)} icon={IndianRupee} tone="green" />
               <StatCard label="Payments Today" value={todayInfo.data.payments_today} icon={CreditCard} tone="sky" />
               <StatCard label="Outstanding Patient Balance" value={inr(todayInfo.data.outstanding_balance)} sub={`${todayInfo.data.patients_with_balance} patients`} icon={Wallet} tone="red" />
@@ -101,7 +101,7 @@ export default function Payments() {
       {!isAdmin ? null : !s ? (
         <Loading />
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-5">
           <StatCard label="Total Amount Received" value={inr(s.total_received)} sub={`${s.transactions} transactions`} icon={IndianRupee} tone="green" />
           <StatCard label="Today's Collection" value={inr(s.today)} icon={CalendarDays} />
           <StatCard label="This Month's Collection" value={inr(s.this_month)} icon={CalendarDays} tone="sky" />
@@ -138,7 +138,7 @@ export default function Payments() {
       )}
 
       {isAdmin && summary.data && (
-        <div className="grid gap-6 xl:grid-cols-3">
+        <div className="grid gap-6 xl:grid-cols-3 [&>*]:min-w-0">
           <Card title={`Payment methods ${range.from || range.to ? '(selected range)' : '(all time)'}`}>
             {summary.data.rangeTotal === 0 ? (
               <Empty title="No payments in this range" />
@@ -214,8 +214,8 @@ export default function Payments() {
           </details> : <span className="text-xs text-slate-500">{list.data?.scope === 'today' ? "Showing today's transactions" : ''}</span>
         }
       >
-        <div className="grid gap-3 border-b border-slate-100 p-4 md:grid-cols-4">
-          <SearchBox value={search} onChange={setSearch} placeholder="Transaction ID, receipt, patient, Patient ID or invoice" className="md:col-span-2" />
+        <div className="grid grid-cols-2 gap-3 border-b border-slate-100 p-4 md:grid-cols-4">
+          <SearchBox value={search} onChange={setSearch} placeholder="Transaction ID, receipt, patient, Patient ID or invoice" className="col-span-2" />
           <select className="input" value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })} aria-label="Payment method">
             <option value="">All methods</option>
             {Object.entries(METHODS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}

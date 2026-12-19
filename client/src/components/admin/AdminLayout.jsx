@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell, BarChart3, CalendarDays, CalendarClock, ChevronDown, ClipboardList, CreditCard, FileSpreadsheet, FileText, Globe, KeyRound, LayoutDashboard, LogOut,
   Menu, MessageSquareText, PanelLeftClose, PanelLeftOpen, Repeat, Settings, Stethoscope, UserPlus, Users, Wallet, X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { useApi } from '../../lib/hooks.js';
+import { useApi, useStackedTables } from '../../lib/hooks.js';
 import { api } from '../../lib/api.js';
 import { fmtDateTime } from '../../lib/format.js';
 import { Logo } from '../site/ui.jsx';
@@ -271,6 +271,7 @@ export default function AdminLayout() {
 
   useEffect(() => localStorage.setItem('ssdc-sidebar', collapsed ? '1' : '0'), [collapsed]);
   useEffect(() => setMenu(false), [location.pathname]);
+  useStackedTables();
 
   if (user === undefined) return <Loading label="Checking your session…" />;
   if (!user) return <Navigate to="/admin/login" replace state={{ from: location.pathname + location.search }} />;
@@ -281,7 +282,7 @@ export default function AdminLayout() {
       <meta name="robots" content="noindex" />
       <Sidebar collapsed={collapsed} mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="no-print sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-slate-200 bg-white/90 px-4 backdrop-blur sm:px-6">
+        <header className="no-print sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-slate-200 bg-white px-4 sm:px-6 md:bg-white/90 md:backdrop-blur">
           <button type="button" className="grid h-10 w-10 place-items-center rounded-full hover:bg-slate-100 lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Open menu">
             <Menu className="h-5 w-5" />
           </button>
@@ -326,7 +327,9 @@ export default function AdminLayout() {
           </div>
         </header>
         <main className="min-w-0 flex-1 p-4 sm:p-6">
-          <Outlet />
+          <Suspense fallback={<Loading />}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
       <PasswordModal open={pwd} onClose={() => setPwd(false)} />
