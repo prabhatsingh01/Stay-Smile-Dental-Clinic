@@ -1,4 +1,7 @@
 // Entry point for local runs (npm start / npm run dev) and for Vercel, which serves this Express app as a Function.
+// Vercel finds the Express entry point by looking for a file that imports express, so it is imported here.
+// eslint-disable-next-line no-unused-vars
+import express from 'express';
 import { createApp } from './createApp.js';
 import { config } from './config.js';
 import { db } from './db/index.js';
@@ -15,3 +18,5 @@ const shutdown = async () => {
 };
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
+
+export default app;
