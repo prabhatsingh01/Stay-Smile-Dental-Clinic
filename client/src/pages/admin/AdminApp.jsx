@@ -8,6 +8,7 @@ import { InvoiceForm, InvoicesList, InvoiceView, Outstanding } from './Billing.j
 import Payments from './Payments.jsx';
 import Reports from './Reports.jsx';
 import Notifications from './Notifications.jsx';
+import Enquiries from './Enquiries.jsx';
 import Settings from './Settings.jsx';
 import { Empty } from '../../components/admin/ui.jsx';
 import { Link } from 'react-router-dom';
@@ -33,6 +34,7 @@ export default function AdminApp() {
           <Route path="payments" element={<Payments />} />
           <Route path="outstanding" element={<Outstanding />} />
           <Route path="reports" element={<Reports />} />
+          <Route path="enquiries" element={<Enquiries />} />
           <Route path="notifications" element={<Notifications />} />
           <Route path="settings" element={<Settings />} />
           <Route path="*" element={<Empty title="Page not found" action={<Link to="/admin" className="btn-primary">Back to dashboard</Link>} />} />

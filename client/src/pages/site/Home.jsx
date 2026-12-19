@@ -1,13 +1,12 @@
 import { Link } from 'react-router-dom';
 import { ArrowRight, CalendarPlus, CheckCircle2, HeartPulse, ShieldCheck, Sparkles, Stethoscope } from 'lucide-react';
 import { useSettings } from '../../context/SettingsContext.jsx';
-import { PHOTOS, TREATMENTS, img } from '../../data/content.js';
+import { PHOTOS, TREATMENTS, img, imgSet } from '../../data/content.js';
 import { RatingBadge, Reveal, SectionHeading, Seo, TreatmentCard } from '../../components/site/ui.jsx';
 import { BookingSection, DoctorIntro, GalleryPreview, LocationStrip, Testimonials, WhyChooseUs } from '../../components/site/Sections.jsx';
 
 function Hero() {
-  const { settings } = useSettings();
-  const r = settings.clinic.rating;
+  const { rating: r } = useSettings();
   return (
     <section className="relative overflow-hidden bg-gradient-to-br from-sky-50 via-white to-brand-50">
       <div className="pointer-events-none absolute -right-32 -top-40 h-[30rem] w-[30rem] rounded-full bg-brand-100/70 blur-3xl" />
@@ -33,7 +32,7 @@ function Hero() {
           </div>
           <ul className="mt-10 grid gap-3 sm:grid-cols-3">
             {[
-              [ShieldCheck, `${r?.value}/5 Google rating`, `${r?.count} reviews`],
+              r?.value ? [ShieldCheck, `${Number(r.value).toFixed(1)}/5 Google rating`, `${r.count} reviews`] : [ShieldCheck, 'Google reviews', 'See what patients say'],
               [Stethoscope, 'Experienced dental care', 'Led by Dr. Bandana Kumari'],
               [HeartPulse, 'Patient-focused treatment', 'Personalised for you'],
             ].map(([I, a, b]) => (
@@ -51,7 +50,11 @@ function Hero() {
           <div className="relative overflow-hidden rounded-[2.5rem] shadow-soft">
             <img
               src={img(PHOTOS.hero, 1200)}
+              srcSet={imgSet(PHOTOS.hero)}
               sizes="(min-width: 1024px) 50vw, 100vw"
+              width="1200"
+              height="1080"
+              decoding="async"
               alt="Bright, modern dental clinic treatment area"
               className="aspect-[4/3.6] w-full object-cover"
               fetchPriority="high"

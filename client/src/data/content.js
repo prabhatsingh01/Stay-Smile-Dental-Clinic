@@ -1,7 +1,13 @@
 // Representative stock photography (Unsplash licence) used until the clinic uploads its own photos in Admin › Settings › Gallery.
-// The files are stored in the project at server/uploads/site/<id>.jpg and served from /uploads/site/.
-// eslint-disable-next-line no-unused-vars
-export const img = (id, _w) => `/uploads/site/${id}.jpg`;
+// The files are stored in the project at server/uploads/site/ and served from /uploads/site/:
+//   <id>.webp (up to 1600 px wide), <id>-640.webp (640 px, phones and small cards) and the original <id>.jpg
+//   (kept for social-media previews, which do not all accept WebP).
+/** WebP image URL; pass the largest width it is shown at to get the small file for small slots. */
+export const img = (id, w) => `/uploads/site/${id}${w && w <= 700 ? '-640' : ''}.webp`;
+/** srcSet for responsive images: the browser picks the 640 px or the full file. */
+export const imgSet = (id) => `/uploads/site/${id}-640.webp 640w, /uploads/site/${id}.webp 1200w`;
+/** The original JPEG (Open Graph images). */
+export const imgJpg = (id) => `/uploads/site/${id}.jpg`;
 
 export const PHOTOS = {
   hero: '1629909613654-28e377c37b09',
@@ -157,7 +163,8 @@ export const TREATMENTS = [
   },
 ];
 
-export const TREATMENT_NAMES = [...TREATMENTS.map((t) => t.name), 'General Consultation / Check-up', 'Other'];
+// 'Check-up' added Dec 2026 (Update 3) for billing; existing options are unchanged.
+export const TREATMENT_NAMES = [...TREATMENTS.map((t) => t.name), 'Check-up', 'General Consultation / Check-up', 'Other'];
 
 export const WHY_US = [
   { title: 'Personalised Dental Care', text: 'Treatment plans shaped around your needs, comfort and questions.', icon: 'HeartHandshake' },

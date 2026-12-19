@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Ban, Mail, CreditCard, Download, Edit3, FilePlus2, FileSpreadsheet, FileText, Plus, Printer, Receipt, Trash2, Wallet } from 'lucide-react';
+import { Ban, Mail, CreditCard, Download, Edit3, FilePlus2, FileSpreadsheet, FileText, Percent, Plus, Printer, Receipt, Trash2, Wallet } from 'lucide-react';
 import { api, fileUrl, qs } from '../../lib/api.js';
 import { announceChange, useApi, useDebounced } from '../../lib/hooks.js';
 import { METHODS, addDays, fmtDate, fmtDateTime, inr, todayStr } from '../../lib/format.js';
@@ -9,7 +9,6 @@ import { useSettings } from '../../context/SettingsContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Badge, Card, Empty, ErrorBox, Input, Loading, Modal, PageHeader, Pagination, PatientPicker, SearchBox, Select, StatCard, StatusBadge, Textarea, downloadFile, useToast } from '../../components/admin/ui.jsx';
 import { PaymentModal } from '../../components/admin/modals.jsx';
-import { MedicationRows } from './Treatments.jsx';
 
 /* ---------------- Invoice list ---------------- */
 export function InvoicesList() {
@@ -74,17 +73,187 @@ export function InvoicesList() {
 }
 
 /* ---------------- Create / edit invoice ---------------- */
-const ITEM = () => ({ treatment_id: null, treatment_name: '', tooth_number: '', description: '', treatment_date: todayStr(), quantity: 1, rate: '', discount: 0 });
-const EXPENSE = () => ({ expense_name: '', description: '', expense_date: todayStr(), quantity: 1, unit_price: '' });
+const ITEM = () => ({ _key: newRef(), treatment_id: null, treatment_name: '', description: '', quantity: 1, rate: '', discount: 0, tooth_number: '', treatment_date: '' });
+const EXPENSE = () => ({ _key: newRef(), expense_name: '', description: '', quantity: 1, unit_price: '' });
+const MEDICINE = () => ({ _key: newRef(), medicine_name: '', instructions: '', quantity: 1, unit_price: '', dosage: '', frequency: '', duration: '' });
 const EXPENSE_NAMES = ['Dental Lab Charges', 'Crown Fabrication Charges', 'X-ray Charges', 'External Laboratory Charges', 'Other Miscellaneous Expenses'];
 const n = (v) => Number(v) || 0;
 const r2 = (v) => Math.round(v * 100) / 100;
-function SumRow({ label, value, cls = '' }) {
+function SumRow({ label, value, cls = '', strong = false }) {
   return (
-    <div className="flex justify-between gap-3"><dt className="text-slate-500">{label}</dt><dd className={`font-semibold ${cls}`}>{value}</dd></div>
+    <div className={`flex justify-between gap-3 ${strong ? 'border-t border-line pt-2' : ''}`}><dt className={strong ? 'font-semibold text-ink' : 'text-slate-500'}>{label}</dt><dd className={`font-semibold tabular-nums ${cls}`}>{value}</dd></div>
   );
 }
 const newRef = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+
+/** Works out the invoice totals exactly as the server does (the server recalculates and has the final word). */
+export function billTotals({ items = [], expenses = [], meds = [], additional = 0, discountType = '', discountValue = 0 }) {
+  const treatment = r2(items.reduce((s, i) => s + r2(n(i.quantity || 1) * n(i.rate)), 0));
+  const lineDiscounts = r2(items.reduce((s, i) => s + n(i.discount), 0));
+  const expense = r2(expenses.reduce((s, e) => s + r2(n(e.quantity) * n(e.unit_price)), 0));
+  const medicine = r2(meds.reduce((s, m) => s + r2(n(m.quantity) * n(m.unit_price)), 0));
+  const grand = r2(treatment + expense + medicine + n(additional) - lineDiscounts);
+  const v = n(discountValue);
+  let discount = 0;
+  let discountError = '';
+  if (String(discountValue).trim() !== '' && (Number.isNaN(Number(discountValue)) || Number(discountValue) < 0)) discountError = 'Enter 0 or more';
+  else if (discountType === 'percent') {
+    if (v > 100) discountError = 'A percentage must be between 0 and 100';
+    else discount = r2((grand * v) / 100);
+  } else if (discountType === 'fixed') {
+    if (v > grand + 0.001) discountError = 'Cannot be more than the subtotal';
+    else discount = r2(v);
+  }
+  return { treatment, lineDiscounts, expense, medicine, grand, discount, discountError, total: r2(grand - discount) };
+}
+
+const discountLabel = (type, value) => (type === 'percent' ? `Discount (${n(value)}%)` : type === 'fixed' ? 'Discount (fixed)' : 'Discount');
+
+/** Discount type and value: none, a fixed rupee amount, or a percentage of the subtotal. */
+export function DiscountFields({ type, value, onType, onValue, error, idPrefix = 'disc' }) {
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2">
+      <div>
+        <label className="label" htmlFor={`${idPrefix}-type`}>Discount type</label>
+        <select id={`${idPrefix}-type`} className="input" value={type} onChange={(e) => onType(e.target.value)}>
+          <option value="">No discount</option>
+          <option value="fixed">Fixed (₹)</option>
+          <option value="percent">Percent (%)</option>
+        </select>
+      </div>
+      <div>
+        <label className="label" htmlFor={`${idPrefix}-value`}>{type === 'percent' ? 'Percent (%)' : 'Amount (₹)'}</label>
+        <input
+          id={`${idPrefix}-value`}
+          type="number"
+          inputMode="decimal"
+          min="0"
+          max={type === 'percent' ? 100 : undefined}
+          step="0.01"
+          className={`input ${error ? 'input-error' : ''}`}
+          value={value}
+          disabled={!type}
+          onChange={(e) => onValue(e.target.value)}
+          aria-invalid={!!error}
+        />
+      </div>
+      {error && <p className="field-error col-span-2" role="alert">{error}</p>}
+    </div>
+  );
+}
+
+/**
+ * One billing section as a table: <name> | Description | Quantity | Rate/Unit | Total.
+ * On wide screens it is a table with a header row; on phones each line becomes a small card with labelled fields.
+ * cols: { name, nameKey, descKey, qtyKey, rateKey } ; locked(row) → the row comes from treatment history.
+ */
+/**
+ * A textarea that grows with its text, so long treatment names and descriptions wrap onto new lines and stay fully
+ * visible (a single-line input cuts them off). Enter does not add a line break in the name field.
+ */
+function AutoTextarea({ value, onChange, singleLine = false, className = '', ...rest }) {
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight + 2}px`;
+  }, [value]);
+  return (
+    <textarea
+      ref={ref}
+      rows={1}
+      value={value}
+      onChange={(e) => onChange(singleLine ? e.target.value.replace(/[\r\n]+/g, ' ') : e.target.value)}
+      onKeyDown={singleLine ? (e) => e.key === 'Enter' && e.preventDefault() : undefined}
+      className={`input block min-h-[42px] resize-none overflow-hidden break-words leading-snug ${className}`}
+      {...rest}
+    />
+  );
+}
+
+/** Name field with suggestions (treatment or expense names) that also wraps long names. */
+function NameField({ value, onChange, suggestions = [], invalid, ...rest }) {
+  const [open, setOpen] = useState(false);
+  const q = String(value || '').trim().toLowerCase();
+  // Suggestions appear once something is typed, in the flow of the page (not floating over the description field).
+  const list = q ? suggestions.filter((s) => s.toLowerCase().includes(q) && s.toLowerCase() !== q).slice(0, 6) : [];
+  return (
+    <div className="relative">
+      <AutoTextarea singleLine value={value} onChange={onChange} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} onKeyUp={(e) => e.key === 'Escape' && setOpen(false)} className={invalid ? 'input-error' : ''} role="combobox" aria-expanded={open && list.length > 0} aria-autocomplete="list" {...rest} />
+      {open && list.length > 0 && (
+        <ul role="listbox" className="mt-1 max-h-48 overflow-auto rounded-lg border border-line bg-white py-1 text-sm shadow-sm">
+          {list.map((s) => (
+            <li key={s} role="option" aria-selected={false}>
+              <button type="button" className="block w-full px-3 py-1.5 text-left hover:bg-brand-50" onMouseDown={(e) => { e.preventDefault(); onChange(s); setOpen(false); }}>{s}</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function LineTable({ title, nameLabel, rows, keys, onChange, onAdd, addLabel, errors = {}, errPrefix, suggestions = [], emptyText, subtotalLabel, subtotal, locked = () => false }) {
+  const set = (i, k, v) => onChange(rows.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  const err = (i, k) => errors[`${errPrefix}.${i}.${k}`];
+  // The header row and every line share this grid, so each heading sits exactly above its field.
+  const grid = 'md:grid md:grid-cols-[minmax(0,1fr)_4.75rem_7rem_7rem_2.25rem] md:items-start md:gap-x-2';
+  return (
+    <Card title={title} bodyClass="p-0" actions={<button type="button" className="btn-secondary btn-sm" onClick={onAdd}><Plus className="h-4 w-4" /> {addLabel}</button>}>
+      <div className={`hidden border-b border-line bg-brand-50 px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 ${grid}`} role="row">
+        <span role="columnheader" className="pl-3.5">{nameLabel} / Description</span>
+        <span role="columnheader" className="pr-3.5 text-right">Qty</span>
+        <span role="columnheader" className="pr-3.5 text-right">Rate/Unit (₹)</span>
+        <span role="columnheader" className="text-right">Total (₹)</span>
+        <span className="sr-only">Remove</span>
+      </div>
+      {rows.length === 0 && <p className="px-4 py-4 text-sm text-slate-500">{emptyText}</p>}
+      <div className="divide-y divide-line">
+        {rows.map((row, i) => {
+          const lock = locked(row);
+          const total = r2(n(row[keys.qty] || (lock ? 1 : 0)) * n(row[keys.rate]));
+          const lbl = 'mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500 md:hidden';
+          return (
+            <div key={row._key || (row.treatment_id ? `t${row.treatment_id}` : i)} className={`grid grid-cols-2 gap-2 px-4 py-3 ${grid} ${lock ? 'bg-brand-50/40' : ''}`}>
+              <div className="col-span-2 min-w-0 md:col-span-1">
+                <span className={lbl}>{nameLabel}</span>
+                {lock ? (
+                  <p className="break-words py-2 pl-3.5 text-sm font-semibold leading-snug text-ink">{row[keys.name]} <Badge tone="teal" className="ml-1">From history</Badge>{row.tooth_number && <span className="block text-xs font-normal text-slate-500">Tooth {row.tooth_number}</span>}</p>
+                ) : (
+                  <NameField value={row[keys.name] || ''} onChange={(v) => set(i, keys.name, v)} suggestions={suggestions} invalid={!!err(i, keys.name)} maxLength={150} aria-label={`${nameLabel} name, line ${i + 1}`} placeholder="Choose or type" />
+                )}
+                <span className={`${lbl} mt-2`}>Description</span>
+                <AutoTextarea value={row[keys.desc] || ''} onChange={(v) => set(i, keys.desc, v)} maxLength={500} aria-label={`Description, line ${i + 1}`} placeholder="Description (optional)" className="md:mt-1.5 text-[13px] text-ink-soft" />
+              </div>
+              <div>
+                <span className={lbl}>Quantity</span>
+                <input type="number" inputMode="decimal" min="0.01" step="1" className={`input text-right ${err(i, keys.qty) ? 'input-error' : ''}`} value={lock ? 1 : row[keys.qty]} disabled={lock} onChange={(e) => set(i, keys.qty, e.target.value)} aria-label={`Quantity, line ${i + 1}`} />
+              </div>
+              <div>
+                <span className={lbl}>Rate/Unit (₹)</span>
+                <input type="number" inputMode="decimal" min="0" step="0.01" className={`input text-right ${err(i, keys.rate) ? 'input-error' : ''}`} value={row[keys.rate]} disabled={lock} onChange={(e) => set(i, keys.rate, e.target.value)} aria-label={`Rate per unit, line ${i + 1}`} placeholder="0.00" />
+              </div>
+              <div className="flex items-center justify-between md:block md:py-2 md:text-right">
+                <span className={`${lbl} mb-0`}>Total</span>
+                <span className="font-bold tabular-nums text-ink">{inr(total, 2)}</span>
+                {n(row.discount) > 0 && <span className="block text-[11px] text-success">− {inr(row.discount, 2)} line discount</span>}
+              </div>
+              <div className="flex items-center justify-end">
+                <button type="button" className="btn-ghost btn-sm text-danger" onClick={() => onChange(rows.filter((_, j) => j !== i))} aria-label={`Remove line ${i + 1}`}><Trash2 className="h-4 w-4" /></button>
+              </div>
+              {(err(i, keys.name) || err(i, keys.qty) || err(i, keys.rate)) && <p className="field-error col-span-2 md:col-span-5">{err(i, keys.name) || err(i, keys.qty) || err(i, keys.rate)}</p>}
+            </div>
+          );
+        })}
+      </div>
+      <div className="flex items-center justify-end gap-3 border-t border-line bg-slate-50/60 px-4 py-2.5 text-sm">
+        <span className="text-slate-500">{subtotalLabel}</span>
+        <span className="min-w-[7.5rem] text-right font-bold tabular-nums text-ink">{inr(subtotal, 2)}</span>
+      </div>
+    </Card>
+  );
+}
 
 export function InvoiceForm() {
   const { id } = useParams();
@@ -98,6 +267,7 @@ export function InvoiceForm() {
   const [items, setItems] = useState([]);
   const [expenses, setExpenses] = useState([]);
   const [meds, setMeds] = useState([]);
+  const [disc, setDisc] = useState({ type: '', value: '' });
   const [unbilled, setUnbilled] = useState({ loading: false, rows: [] });
   const [pay, setPay] = useState({ amount: '', method: 'cash', reference: '' });
   const [applyAdvance, setApplyAdvance] = useState(true);
@@ -114,9 +284,10 @@ export function InvoiceForm() {
       api.get(`/invoices/${id}`).then((inv) => {
         setPatient({ id: inv.patient_id, full_name: inv.patient_name, patient_code: inv.patient_code, mobile: inv.mobile });
         setH({ invoice_date: inv.invoice_date, dentist_name: inv.dentist_name || '', treatment_date: inv.treatment_date || '', due_date: inv.due_date || '', additional_charges: inv.additional_charges, notes: inv.notes || '' });
-        setItems(inv.items.map((i) => ({ treatment_id: i.treatment_id || null, treatment_name: i.treatment_name, quantity: i.quantity, rate: i.rate, discount: i.discount, treatment_date: i.treatment_date || '', tooth_number: i.tooth_number || '', description: i.description || '' })));
-        setExpenses(inv.expenses.map((e) => ({ expense_name: e.expense_name, description: e.description || '', expense_date: e.expense_date || '', quantity: e.quantity, unit_price: e.unit_price })));
-        setMeds(inv.medications.map((m) => ({ medicine_name: m.medicine_name, duration: m.duration || '', medication_date: m.medication_date || '', quantity: m.quantity ?? 1, unit_price: m.unit_price ?? '', dosage: m.dosage || '', frequency: m.frequency || '', instructions: m.instructions || '' })));
+        setItems(inv.items.map((i) => ({ _key: `i${i.id}`, treatment_id: i.treatment_id || null, treatment_name: i.treatment_name, quantity: i.quantity, rate: i.rate, discount: i.discount, treatment_date: i.treatment_date || '', tooth_number: i.tooth_number || '', description: i.description || '' })));
+        setExpenses(inv.expenses.map((e) => ({ _key: `e${e.id}`, expense_name: e.expense_name, description: e.description || '', expense_date: e.expense_date || '', quantity: e.quantity, unit_price: e.unit_price })));
+        setMeds(inv.medications.map((m) => ({ _key: `m${m.id}`, medicine_name: m.medicine_name, instructions: m.instructions || '', duration: m.duration || '', medication_date: m.medication_date || '', quantity: m.quantity ?? 1, unit_price: m.unit_price ?? '', dosage: m.dosage || '', frequency: m.frequency || '' })));
+        setDisc({ type: inv.discount_type || '', value: inv.discount_type ? inv.discount_value : '' });
         setPrevPaid(inv.amount_paid);
         setReady(true);
       });
@@ -152,20 +323,13 @@ export function InvoiceForm() {
   }, [patient, editing]);
 
   const calc = useMemo(() => {
-    const rows = items.map((i) => ({ gross: r2(n(i.quantity || 1) * n(i.rate)), discount: n(i.discount) }));
-    const subtotal = r2(rows.reduce((s, x) => s + x.gross, 0));
-    const discount = r2(rows.reduce((s, x) => s + x.discount, 0));
-    const expenseTotal = r2(expenses.reduce((s, e) => s + r2(n(e.quantity) * n(e.unit_price)), 0));
-    const medicineTotal = r2(meds.reduce((s, m) => s + r2(n(m.quantity) * n(m.unit_price)), 0));
-    const total = r2(subtotal - discount + expenseTotal + medicineTotal + n(h.additional_charges));
-    const adv = !editing && applyAdvance ? Math.min(advance, total) : 0;
+    const t = billTotals({ items, expenses, meds, additional: h.additional_charges, discountType: disc.type, discountValue: disc.value });
+    const adv = !editing && applyAdvance ? Math.min(advance, t.total) : 0;
     const prev = editing ? prevPaid : adv;
     const current = n(pay.amount);
-    return { rows, subtotal, discount, expenseTotal, medicineTotal, total, prev, current, remaining: r2(total - prev - current) };
-  }, [items, expenses, meds, h.additional_charges, pay.amount, applyAdvance, advance, editing, prevPaid]);
+    return { ...t, prev, current, remaining: r2(t.total - prev - current) };
+  }, [items, expenses, meds, h.additional_charges, disc, pay.amount, applyAdvance, advance, editing, prevPaid]);
 
-  const setItem = (i, k, v) => setItems((list) => list.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
-  const setExpense = (i, k, v) => setExpenses((list) => list.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
   const selectedIds = new Set(items.map((i) => i.treatment_id).filter(Boolean));
   const toggleTreatment = (t) =>
     setItems((list) =>
@@ -181,6 +345,10 @@ export function InvoiceForm() {
       setErrors({ patient_id: 'Enter a Patient ID or search for the patient', _: 'Select the patient first.' });
       return;
     }
+    if (calc.discountError) {
+      setErrors({ discount_value: calc.discountError, _: `Discount: ${calc.discountError}.` });
+      return;
+    }
     setSaving(true);
     setErrors({});
     try {
@@ -188,6 +356,8 @@ export function InvoiceForm() {
         patient_id: patient.id,
         ...h,
         additional_charges: n(h.additional_charges),
+        discount_type: disc.type || null,
+        discount_value: disc.type ? n(disc.value) : 0,
         items: items.map((i) => ({ ...i, treatment_id: i.treatment_id || undefined, quantity: n(i.quantity) || 1, rate: n(i.rate), discount: n(i.discount) })),
         expenses: expenses.filter((e) => e.expense_name.trim() || n(e.unit_price)).map((e) => ({ ...e, quantity: n(e.quantity) || 1, unit_price: e.unit_price === '' ? '' : n(e.unit_price) })),
         medications: meds.filter((m) => m.medicine_name.trim() || n(m.unit_price)).map((m) => ({ ...m, quantity: n(m.quantity) || 1 })),
@@ -206,13 +376,13 @@ export function InvoiceForm() {
 
   if (!ready) return <Loading />;
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="mx-auto max-w-7xl">
       <PageHeader title={editing ? 'Edit invoice' : 'Create New Bill'} subtitle={editing ? 'Invoice number stays the same. Totals are recalculated by the server.' : 'Enter the Patient ID to load treatments that are ready to bill. The invoice number is generated when you save.'} />
-      <div className="grid gap-6 xl:grid-cols-3">
-        <div className="space-y-6 xl:col-span-2">
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="min-w-0 space-y-6">
           <Card title="Bill details">
-            <div className="grid gap-4 md:grid-cols-3">
-              <div className="md:col-span-3">
+            <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3">
+              <div className="sm:col-span-2 md:col-span-3">
                 <PatientPicker label="Patient ID" value={patient} onChange={choosePatient} error={errors.patient_id} disabled={editing && prevPaid > 0} />
               </div>
               <Input label="Patient Name" value={patient?.full_name || ''} disabled />
@@ -227,111 +397,103 @@ export function InvoiceForm() {
             </div>
           </Card>
 
-          <Card title="Treatment charges" actions={<button type="button" className="btn-secondary btn-sm" onClick={() => setItems([...items, ITEM()])}><Plus className="h-4 w-4" /> Add other treatment</button>}>
-            {errors.items && <p className="field-error mb-2">{errors.items}</p>}
-            {patient && (
-              <div className="mb-4 rounded-xl border border-line">
-                <p className="border-b border-line bg-brand-50 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-brand-800">Treatments ready to bill for {patient.patient_code}</p>
-                {unbilled.loading ? (
-                  <p className="px-3 py-3 text-sm text-slate-500">Loading treatments…</p>
-                ) : billable.length === 0 ? (
-                  <p className="px-3 py-3 text-sm text-slate-500">No unbilled treatments. Record completed treatments in the patient&apos;s history, or add a treatment line below.</p>
-                ) : (
-                  <ul className="divide-y divide-line">
-                    {billable.map((t) => (
-                      <li key={t.id}>
-                        <label className="flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-brand-50/50">
-                          <input type="checkbox" className="h-4 w-4 accent-brand-700" checked={selectedIds.has(t.id)} onChange={() => toggleTreatment(t)} />
-                          <span className="min-w-0 flex-1">
-                            <b className="font-semibold">{t.treatment_name}</b>
-                            <span className="block text-xs text-slate-500">{[t.tooth_number && `Tooth ${t.tooth_number}`, fmtDate(t.treatment_date), t.dentist_name, t.status === 'in_progress' ? 'In progress' : t.status === 'on this invoice' ? 'On this invoice' : 'Completed'].filter(Boolean).join(' · ')}</span>
-                          </span>
-                          <span className="font-semibold">{inr(t.estimated_cost, 2)}</span>
-                        </label>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
-            <datalist id="inv-tr">{TREATMENT_NAMES.map((t) => <option key={t} value={t} />)}</datalist>
-            {items.length === 0 && <p className="text-sm text-slate-500">No treatment charges on this bill yet.</p>}
-            <div className="space-y-3">
-              {items.map((it, i) =>
-                it.treatment_id ? (
-                  <div key={`t${it.treatment_id}`} className="grid items-center gap-2 rounded-xl border border-brand-200 bg-brand-50/50 p-3 md:grid-cols-12">
-                    <span className="md:col-span-6">
-                      <b className="font-semibold">{it.treatment_name}</b> <Badge tone="teal">From history</Badge>
-                      <span className="block text-xs text-slate-500">{[it.tooth_number && `Tooth ${it.tooth_number}`, fmtDate(it.treatment_date)].filter(Boolean).join(' · ')} · Charge {inr(it.rate, 2)}</span>
-                    </span>
-                    <input type="number" min="0" className="input md:col-span-2" placeholder="Discount ₹" value={it.discount} onChange={(e) => setItem(i, 'discount', e.target.value)} aria-label="Discount" title="Discount" />
-                    <div className="flex items-center justify-between gap-2 md:col-span-4">
-                      <span className="font-bold">{inr(r2(calc.rows[i].gross - calc.rows[i].discount), 2)}</span>
-                      <button type="button" className="btn-ghost btn-sm text-danger" onClick={() => setItems(items.filter((_, j) => j !== i))} aria-label="Remove treatment"><Trash2 className="h-4 w-4" /></button>
-                    </div>
-                  </div>
-                ) : (
-                  <div key={i} className="rounded-xl border border-line bg-slate-50/50 p-3">
-                    <div className="grid gap-2 md:grid-cols-12">
-                      <input className={`input md:col-span-4 ${errors[`items.${i}.treatment_name`] ? 'input-error' : ''}`} list="inv-tr" placeholder="Treatment name" value={it.treatment_name} onChange={(e) => setItem(i, 'treatment_name', e.target.value)} aria-label="Treatment name" />
-                      <input className="input md:col-span-2" placeholder="Tooth no." value={it.tooth_number} onChange={(e) => setItem(i, 'tooth_number', e.target.value)} aria-label="Tooth number" />
-                      <input type="date" className="input md:col-span-3" value={it.treatment_date} onChange={(e) => setItem(i, 'treatment_date', e.target.value)} aria-label="Treatment date" />
-                      <input type="number" min="1" step="1" className="input md:col-span-1" value={it.quantity} onChange={(e) => setItem(i, 'quantity', e.target.value)} aria-label="Quantity" title="Quantity" />
-                      <input type="number" min="0" className={`input md:col-span-2 ${errors[`items.${i}.rate`] ? 'input-error' : ''}`} placeholder="Rate ₹" value={it.rate} onChange={(e) => setItem(i, 'rate', e.target.value)} aria-label="Rate" />
-                      <input className="input md:col-span-7" placeholder="Treatment description" value={it.description} onChange={(e) => setItem(i, 'description', e.target.value)} aria-label="Description" />
-                      <input type="number" min="0" className="input md:col-span-2" placeholder="Discount ₹" value={it.discount} onChange={(e) => setItem(i, 'discount', e.target.value)} aria-label="Discount" title="Discount" />
-                      <div className="flex items-center justify-between gap-2 md:col-span-3">
-                        <span className="font-bold">{inr(r2(calc.rows[i].gross - calc.rows[i].discount), 2)}</span>
-                        <button type="button" className="btn-ghost btn-sm text-danger" onClick={() => setItems(items.filter((_, j) => j !== i))} aria-label="Remove treatment"><Trash2 className="h-4 w-4" /></button>
-                      </div>
-                    </div>
-                  </div>
-                ),
+          {patient && (
+            <Card title={`Treatments ready to bill for ${patient.patient_code}`} bodyClass="p-0">
+              {unbilled.loading ? (
+                <p className="px-4 py-3 text-sm text-slate-500">Loading treatments…</p>
+              ) : billable.length === 0 ? (
+                <p className="px-4 py-3 text-sm text-slate-500">No unbilled treatments. Record completed treatments in the patient&apos;s history, or add a treatment line below.</p>
+              ) : (
+                <ul className="divide-y divide-line">
+                  {billable.map((t) => (
+                    <li key={t.id}>
+                      <label className="flex cursor-pointer items-center gap-3 px-4 py-2.5 text-sm hover:bg-brand-50/50">
+                        <input type="checkbox" className="h-4 w-4 accent-brand-700" checked={selectedIds.has(t.id)} onChange={() => toggleTreatment(t)} />
+                        <span className="min-w-0 flex-1">
+                          <b className="font-semibold">{t.treatment_name}</b>
+                          <span className="block text-xs text-slate-500">{[t.tooth_number && `Tooth ${t.tooth_number}`, fmtDate(t.treatment_date), t.dentist_name, t.status === 'in_progress' ? 'In progress' : t.status === 'on this invoice' ? 'On this invoice' : 'Completed'].filter(Boolean).join(' · ')}</span>
+                        </span>
+                        <span className="font-semibold tabular-nums">{inr(t.estimated_cost, 2)}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
               )}
-            </div>
-          </Card>
+            </Card>
+          )}
 
-          <Card title="Other / additional expenses" actions={<button type="button" className="btn-secondary btn-sm" onClick={() => setExpenses([...expenses, EXPENSE()])}><Plus className="h-4 w-4" /> Add expense</button>}>
-            <p className="mb-3 text-xs text-slate-500">Laboratory work, crown fabrication, X-rays and similar costs. They are added to the bill total but kept separate from treatment charges (clinic revenue).</p>
-            <datalist id="inv-exp">{EXPENSE_NAMES.map((t) => <option key={t} value={t} />)}</datalist>
-            {expenses.length === 0 && <p className="text-sm text-slate-500">No other expenses on this bill.</p>}
-            <div className="space-y-2">
-              {expenses.map((e, i) => (
-                <div key={i} className="grid gap-2 rounded-xl border border-line bg-slate-50/50 p-3 md:grid-cols-12">
-                  <input className={`input md:col-span-4 ${errors[`expenses.${i}.expense_name`] ? 'input-error' : ''}`} list="inv-exp" placeholder="Expense name" value={e.expense_name} onChange={(ev) => setExpense(i, 'expense_name', ev.target.value)} aria-label="Expense name" />
-                  <input type="date" className="input md:col-span-3" value={e.expense_date} onChange={(ev) => setExpense(i, 'expense_date', ev.target.value)} aria-label="Expense date" />
-                  <input type="number" min="1" step="1" className={`input md:col-span-1 ${errors[`expenses.${i}.quantity`] ? 'input-error' : ''}`} value={e.quantity} onChange={(ev) => setExpense(i, 'quantity', ev.target.value)} aria-label="Quantity" title="Quantity" />
-                  <input type="number" min="0" step="0.01" className={`input md:col-span-2 ${errors[`expenses.${i}.unit_price`] ? 'input-error' : ''}`} placeholder="Unit price ₹" value={e.unit_price} onChange={(ev) => setExpense(i, 'unit_price', ev.target.value)} aria-label="Unit price" />
-                  <div className="flex items-center justify-between gap-2 md:col-span-2">
-                    <span className="font-bold">{inr(r2(n(e.quantity) * n(e.unit_price)), 2)}</span>
-                    <button type="button" className="btn-ghost btn-sm text-danger" onClick={() => setExpenses(expenses.filter((_, j) => j !== i))} aria-label="Remove expense"><Trash2 className="h-4 w-4" /></button>
-                  </div>
-                  <input className="input md:col-span-12" placeholder="Description (optional)" value={e.description} onChange={(ev) => setExpense(i, 'description', ev.target.value)} aria-label="Expense description" />
-                  {(errors[`expenses.${i}.expense_name`] || errors[`expenses.${i}.unit_price`]) && <p className="field-error md:col-span-12">{errors[`expenses.${i}.expense_name`] || errors[`expenses.${i}.unit_price`]}</p>}
-                </div>
-              ))}
-            </div>
-          </Card>
+          {errors.items && <p className="field-error">{errors.items}</p>}
+          <LineTable
+            title="Treatment"
+            nameLabel="Treatment"
+            rows={items}
+            keys={{ name: 'treatment_name', desc: 'description', qty: 'quantity', rate: 'rate' }}
+            onChange={setItems}
+            onAdd={() => setItems([...items, ITEM()])}
+            addLabel="Add treatment"
+            errors={errors}
+            errPrefix="items"
+            suggestions={TREATMENT_NAMES}
+            emptyText="No treatment lines yet. Tick a treatment above or add one (for example Check-up)."
+            subtotalLabel="Treatment subtotal"
+            subtotal={calc.treatment}
+            locked={(row) => !!row.treatment_id}
+          />
 
-          <Card title="Medication charges">
-            <MedicationRows priced rows={meds} onChange={setMeds} errors={errors} />
-          </Card>
+          <LineTable
+            title="Other Expenses"
+            nameLabel="Expense"
+            rows={expenses}
+            keys={{ name: 'expense_name', desc: 'description', qty: 'quantity', rate: 'unit_price' }}
+            onChange={setExpenses}
+            onAdd={() => setExpenses([...expenses, EXPENSE()])}
+            addLabel="Add expense"
+            errors={errors}
+            errPrefix="expenses"
+            suggestions={EXPENSE_NAMES}
+            emptyText="No other expenses (laboratory work, crown fabrication, X-rays and similar)."
+            subtotalLabel="Other expenses subtotal"
+            subtotal={calc.expense}
+          />
+
+          <LineTable
+            title="Other Medicines"
+            nameLabel="Medicines"
+            rows={meds}
+            keys={{ name: 'medicine_name', desc: 'instructions', qty: 'quantity', rate: 'unit_price' }}
+            onChange={setMeds}
+            onAdd={() => setMeds([...meds, MEDICINE()])}
+            addLabel="Add medicine"
+            errors={errors}
+            errPrefix="medications"
+            emptyText="No medicines on this bill."
+            subtotalLabel="Other medicines subtotal"
+            subtotal={calc.medicine}
+          />
+
           <Card title="Notes">
             <Textarea value={h.notes} onChange={(e) => setH({ ...h, notes: e.target.value })} placeholder="Shown on the printed invoice" />
           </Card>
         </div>
-        <div className="space-y-6 xl:sticky xl:top-20 xl:self-start">
+        <div className="min-w-0 space-y-6 xl:sticky xl:top-20 xl:self-start">
           <Card title="Bill summary">
             <dl className="space-y-2 text-sm">
-              <SumRow label="Treatment charges" value={inr(calc.subtotal, 2)} />
-              <SumRow label="Other / lab expenses" value={inr(calc.expenseTotal, 2)} />
-              <SumRow label="Medication charges" value={inr(calc.medicineTotal, 2)} />
-              <SumRow label="Discounts" value={`− ${inr(calc.discount, 2)}`} cls="text-success" />
-              <div className="flex items-center justify-between gap-3"><dt className="text-slate-500">Additional charges</dt><dd><input type="number" min="0" className="input w-28 py-1.5 text-right" value={h.additional_charges} onChange={(e) => setH({ ...h, additional_charges: e.target.value })} aria-label="Additional charges" /></dd></div>
-              <div className="flex justify-between border-t border-line pt-2 text-base"><dt className="font-semibold">Total amount</dt><dd className="font-extrabold text-brand-700">{inr(calc.total, 2)}</dd></div>
+              <SumRow label="Treatment subtotal" value={inr(calc.treatment, 2)} />
+              <SumRow label="Other expenses subtotal" value={inr(calc.expense, 2)} />
+              <SumRow label="Other medicines subtotal" value={inr(calc.medicine, 2)} />
+              {n(h.additional_charges) > 0 && <SumRow label="Additional charges (older bill)" value={inr(h.additional_charges, 2)} />}
+              {calc.lineDiscounts > 0 && <SumRow label="Line discounts (older bill)" value={`− ${inr(calc.lineDiscounts, 2)}`} cls="text-success" />}
+              <SumRow label="Subtotal" value={inr(calc.grand, 2)} strong />
+            </dl>
+            <div className="mt-4 rounded-xl border border-line bg-brand-50/40 p-3">
+              <DiscountFields type={disc.type} value={disc.value} onType={(t) => setDisc({ type: t, value: t ? disc.value : '' })} onValue={(v) => setDisc({ ...disc, value: v })} error={calc.discountError || errors.discount_value} />
+            </div>
+            <dl className="mt-4 space-y-2 text-sm">
+              <SumRow label={discountLabel(disc.type, disc.value)} value={`− ${inr(calc.discount, 2)}`} cls="text-success" />
+              <div className="flex justify-between rounded-lg bg-brand-50 px-3 py-2 text-base"><dt className="font-semibold text-brand-900">Final payable amount</dt><dd className="font-extrabold tabular-nums text-brand-700">{inr(calc.total, 2)}</dd></div>
               <SumRow label="Previously paid" value={inr(calc.prev, 2)} />
               {!editing && <SumRow label="Current payment" value={inr(calc.current, 2)} />}
-              <div className="flex justify-between rounded-lg bg-danger-light px-3 py-2 text-base"><dt className="font-semibold text-danger">Outstanding balance</dt><dd className="font-extrabold text-danger">{inr(Math.max(0, calc.remaining), 2)}</dd></div>
+              <div className="flex justify-between rounded-lg bg-danger-light px-3 py-2 text-base"><dt className="font-semibold text-danger">Outstanding balance</dt><dd className="font-extrabold tabular-nums text-danger">{inr(Math.max(0, calc.remaining), 2)}</dd></div>
             </dl>
             <p className="mt-2 text-[11px] text-slate-400">Totals are recalculated by the server when you save.</p>
             {!editing && advance > 0 && (
@@ -344,7 +506,7 @@ export function InvoiceForm() {
           {!editing && (
             <Card title="Receive payment now (optional)">
               <div className="space-y-3">
-                <Input label="Amount (₹)" type="number" min="0" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} error={errors['payment.amount']} hint="Partial payments are fine" />
+                <Input label="Amount (₹)" type="number" inputMode="decimal" min="0" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} error={errors['payment.amount']} hint="Partial payments are fine" />
                 <Select label="Payment method" value={pay.method} onChange={(e) => setPay({ ...pay, method: e.target.value })}>
                   {Object.entries(METHODS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                 </Select>
@@ -364,6 +526,102 @@ export function InvoiceForm() {
 }
 
 /* ---------------- Invoice view ---------------- */
+/** A read-only billing section: table on wide screens, labelled cards on phones. */
+function ViewSection({ title, nameLabel, rows, subtotalLabel, subtotal, empty }) {
+  return (
+    <Card title={title} bodyClass="p-0">
+      {rows.length === 0 ? (
+        <p className="px-5 py-4 text-sm text-slate-500">{empty}</p>
+      ) : (
+        <>
+          <table className="tbl hidden w-full table-fixed md:table">
+            <colgroup><col className="w-[30%]" /><col className="w-[26%]" /><col className="w-[12%]" /><col className="w-[16%]" /><col className="w-[16%]" /></colgroup>
+            <thead><tr><th>{nameLabel}</th><th>Description</th><th className="text-right">Quantity</th><th className="text-right">Rate/Unit</th><th className="text-right">Total</th></tr></thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.key}>
+                  <td className="whitespace-normal break-words font-semibold">{r.name}{r.badge && <Badge tone="teal" className="ml-1.5">{r.badge}</Badge>}</td>
+                  <td className="whitespace-normal break-words text-xs text-slate-600">{r.desc || '—'}</td>
+                  <td className="text-right tabular-nums">{Number(r.qty)}</td>
+                  <td className="text-right tabular-nums">{inr(r.rate, 2)}</td>
+                  <td className="text-right font-semibold tabular-nums">{inr(r.total, 2)}{r.note && <span className="block text-[11px] font-normal text-success">{r.note}</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <ul className="divide-y divide-line md:hidden">
+            {rows.map((r) => (
+              <li key={r.key} className="px-4 py-3 text-sm">
+                <div className="flex items-start justify-between gap-3">
+                  <p className="font-semibold text-ink">{r.name}{r.badge && <Badge tone="teal" className="ml-1.5">{r.badge}</Badge>}</p>
+                  <p className="font-bold tabular-nums">{inr(r.total, 2)}</p>
+                </div>
+                {r.desc && <p className="mt-0.5 text-xs text-slate-500">{r.desc}</p>}
+                <p className="mt-1 text-xs text-slate-500">Quantity {Number(r.qty)} × {inr(r.rate, 2)}{r.note ? ` · ${r.note}` : ''}</p>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <div className="flex items-center justify-end gap-3 border-t border-line bg-slate-50/60 px-4 py-2.5 text-sm">
+        <span className="text-slate-500">{subtotalLabel}</span>
+        <span className="font-bold tabular-nums">{inr(subtotal, 2)}</span>
+      </div>
+    </Card>
+  );
+}
+
+/** Apply, change or remove the discount of an existing bill. The server recalculates and checks it. */
+function DiscountModal({ open, onClose, inv, onSaved }) {
+  const toast = useToast();
+  const [d, setD] = useState({ type: '', value: '' });
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (open) {
+      setD({ type: inv.discount_type || '', value: inv.discount_type ? inv.discount_value : '' });
+      setErr('');
+    }
+  }, [open, inv]);
+  const v = Number(d.value) || 0;
+  let amount = 0;
+  let localErr = '';
+  if (String(d.value).trim() !== '' && (Number.isNaN(Number(d.value)) || Number(d.value) < 0)) localErr = 'Enter 0 or more';
+  else if (d.type === 'percent') v > 100 ? (localErr = 'A percentage must be between 0 and 100') : (amount = Math.round(inv.grand_subtotal * v) / 100);
+  else if (d.type === 'fixed') v > inv.grand_subtotal + 0.001 ? (localErr = 'Cannot be more than the subtotal') : (amount = v);
+  amount = Math.round(amount * 100) / 100;
+  const total = Math.round((inv.grand_subtotal - amount) * 100) / 100;
+  if (!localErr && total + 0.001 < inv.amount_paid) localErr = `The total would fall below the ${inr(inv.amount_paid, 2)} already paid`;
+  const save = async () => {
+    setBusy(true);
+    setErr('');
+    try {
+      await api.patch(`/invoices/${inv.id}/discount`, { discount_type: d.type || null, discount_value: d.type ? v : 0 });
+      toast(d.type ? 'Discount applied' : 'Discount removed');
+      onSaved();
+      onClose();
+    } catch (e) {
+      setErr(e.fields?.discount_value ? `${e.message}` : e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal open={open} onClose={onClose} title={`Discount on ${inv.invoice_number}`} size="sm" footer={<><button type="button" className="btn-ghost" onClick={onClose}>Cancel</button><button type="button" className="btn-primary" disabled={busy || !!localErr} onClick={save}>{busy ? 'Saving…' : 'Save discount'}</button></>}>
+      <div className="space-y-4 text-sm">
+        <DiscountFields idPrefix="dm" type={d.type} value={d.value} onType={(t) => setD({ type: t, value: t ? d.value : '' })} onValue={(val) => setD({ ...d, value: val })} error={localErr} />
+        <dl className="space-y-1.5 rounded-xl bg-slate-50 p-3">
+          <SumRow label="Subtotal" value={inr(inv.grand_subtotal, 2)} />
+          <SumRow label={discountLabel(d.type, d.value)} value={`− ${inr(amount, 2)}`} cls="text-success" />
+          <SumRow label="Final payable amount" value={inr(total, 2)} strong />
+          <SumRow label="Already paid" value={inr(inv.amount_paid, 2)} />
+        </dl>
+        {err && <p className="rounded-lg bg-danger-light px-3 py-2 text-danger" role="alert">{err}</p>}
+      </div>
+    </Modal>
+  );
+}
+
 export function InvoiceView() {
   const { id } = useParams();
   const { data: inv, error, loading, reload } = useApi(`/invoices/${id}`);
@@ -376,6 +634,7 @@ export function InvoiceView() {
   const [mail, setMail] = useState(false);
   const [sending, setSending] = useState(false);
   const [mailResult, setMailResult] = useState(null);
+  const [discOpen, setDiscOpen] = useState(false);
 
   if (loading && !inv) return <Loading />;
   const sendEmail = async () => {
@@ -431,52 +690,28 @@ export function InvoiceView() {
         <StatCard label="Remaining balance" value={inr(Math.max(0, inv.balance), 2)} icon={Receipt} tone="red" />
         <div className="admin-card flex flex-col justify-center gap-1 p-4"><span className="text-xs text-slate-500">Status</span><StatusBadge status={inv.status} /><span className="text-xs text-slate-400">Due {fmtDate(inv.due_date)}</span>{inv.emailed_at && <span className="text-xs text-success">Emailed {fmtDateTime(inv.emailed_at)}</span>}</div>
       </div>
-      <div className="grid gap-6 lg:grid-cols-3">
-      <div className="space-y-6 lg:col-span-2">
-      <Card title="Treatment charges" bodyClass="p-0">
-        {inv.items.length === 0 ? <p className="px-5 py-4 text-sm text-slate-500">No treatment charges.</p> : <div className="table-wrap">
-          <table className="tbl">
-            <thead><tr><th>#</th><th>Treatment</th><th>Tooth</th><th>Date</th><th className="text-right">Qty</th><th className="text-right">Rate</th><th className="text-right">Discount</th><th className="text-right">Amount</th></tr></thead>
-            <tbody>
-              {inv.items.map((it, i) => (
-                <tr key={it.id}><td>{i + 1}</td><td className="whitespace-normal"><b>{it.treatment_name}</b>{it.treatment_id && <Badge tone="teal" className="ml-1.5">From history</Badge>}{it.description && <span className="block text-xs text-slate-500">{it.description}</span>}</td><td>{it.tooth_number || '—'}</td><td>{fmtDate(it.treatment_date)}</td><td className="text-right">{it.quantity}</td><td className="text-right">{inr(it.rate, 2)}</td><td className="text-right">{inr(it.discount, 2)}</td><td className="text-right font-semibold">{inr(it.amount, 2)}</td></tr>
-              ))}
-            </tbody>
-          </table>
-        </div>}
-      </Card>
-      {inv.expenses.length > 0 && (
-        <Card title="Other / additional expenses" bodyClass="p-0">
-          <div className="table-wrap">
-            <table className="tbl">
-              <thead><tr><th>Expense</th><th>Description</th><th>Date</th><th className="text-right">Qty</th><th className="text-right">Unit price</th><th className="text-right">Total</th></tr></thead>
-              <tbody>{inv.expenses.map((e) => <tr key={e.id}><td className="font-semibold">{e.expense_name}</td><td className="whitespace-normal text-xs">{e.description || '—'}</td><td>{fmtDate(e.expense_date)}</td><td className="text-right">{e.quantity}</td><td className="text-right">{inr(e.unit_price, 2)}</td><td className="text-right font-semibold">{inr(e.amount, 2)}</td></tr>)}</tbody>
-            </table>
-          </div>
-        </Card>
-      )}
-      {inv.medications.length > 0 && (
-        <Card title="Medication charges" bodyClass="p-0">
-          <div className="table-wrap">
-            <table className="tbl">
-              <thead><tr><th>Medicine</th><th>Duration</th><th>Date</th><th className="text-right">Qty</th><th className="text-right">Unit price</th><th className="text-right">Total</th></tr></thead>
-              <tbody>{inv.medications.map((m) => <tr key={m.id}><td className="font-semibold">{m.medicine_name}{m.dosage && <span className="block text-xs font-normal text-slate-500">{[m.dosage, m.frequency].filter(Boolean).join(' · ')}</span>}</td><td>{m.duration || '—'}</td><td>{fmtDate(m.medication_date)}</td><td className="text-right">{m.quantity ?? 1}</td><td className="text-right">{inr(m.unit_price, 2)}</td><td className="text-right font-semibold">{inr(m.amount, 2)}</td></tr>)}</tbody>
-            </table>
-          </div>
-        </Card>
-      )}
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="min-w-0 space-y-6">
+      <ViewSection title="Treatment" nameLabel="Treatment" subtotalLabel="Treatment subtotal" subtotal={inv.subtotal} empty="No treatment charges."
+        rows={inv.items.map((it) => ({ key: it.id, name: it.treatment_name, badge: it.treatment_id ? 'From history' : null, desc: [it.tooth_number && `Tooth ${it.tooth_number}`, it.description].filter(Boolean).join(' · '), qty: it.quantity, rate: it.rate, total: it.amount, note: Number(it.discount) > 0 ? `incl. line discount ${inr(it.discount, 2)}` : null }))} />
+      <ViewSection title="Other Expenses" nameLabel="Expense" subtotalLabel="Other expenses subtotal" subtotal={inv.expense_total} empty="No other expenses."
+        rows={inv.expenses.map((e) => ({ key: e.id, name: e.expense_name, desc: e.description, qty: e.quantity, rate: e.unit_price, total: e.amount }))} />
+      <ViewSection title="Other Medicines" nameLabel="Medicines" subtotalLabel="Other medicines subtotal" subtotal={inv.medicine_total} empty="No medicines."
+        rows={inv.medications.map((m) => ({ key: m.id, name: m.medicine_name, desc: [m.instructions, m.dosage, m.frequency, m.duration].filter(Boolean).join(' · '), qty: m.quantity ?? 1, rate: m.unit_price, total: m.amount }))} />
       </div>
-      <div className="space-y-6">
-        <Card title="Invoice summary">
+      <div className="min-w-0 space-y-6">
+        <Card title="Invoice summary" actions={inv.status !== 'cancelled' && <button type="button" className="btn-secondary btn-sm" onClick={() => setDiscOpen(true)}><Percent className="h-4 w-4" /> {inv.discount_type ? 'Change discount' : 'Apply discount'}</button>}>
           <dl className="space-y-2 text-sm">
-            <SumRow label="Treatment charges" value={inr(inv.subtotal, 2)} />
-            <SumRow label="Other / lab expenses" value={inr(inv.expense_total, 2)} />
-            <SumRow label="Medication charges" value={inr(inv.medicine_total, 2)} />
-            <SumRow label="Discounts" value={`− ${inr(inv.discount_total, 2)}`} cls="text-success" />
-            <SumRow label="Additional charges" value={inr(inv.additional_charges, 2)} />
-            <div className="flex justify-between border-t border-line pt-2 text-base"><dt className="font-semibold">Total amount</dt><dd className="font-extrabold text-brand-700">{inr(inv.total, 2)}</dd></div>
+            <SumRow label="Treatment subtotal" value={inr(inv.subtotal, 2)} />
+            <SumRow label="Other expenses subtotal" value={inr(inv.expense_total, 2)} />
+            <SumRow label="Other medicines subtotal" value={inr(inv.medicine_total, 2)} />
+            {inv.additional_charges > 0 && <SumRow label="Additional charges" value={inr(inv.additional_charges, 2)} />}
+            {inv.line_discounts > 0 && <SumRow label="Line discounts" value={`− ${inr(inv.line_discounts, 2)}`} cls="text-success" />}
+            <SumRow label="Subtotal" value={inr(inv.grand_subtotal, 2)} strong />
+            <SumRow label={discountLabel(inv.discount_type, inv.discount_value)} value={`− ${inr(inv.discount_amount, 2)}`} cls="text-success" />
+            <div className="flex justify-between rounded-lg bg-brand-50 px-3 py-2 text-base"><dt className="font-semibold text-brand-900">Final payable amount</dt><dd className="font-extrabold tabular-nums text-brand-700">{inr(inv.total, 2)}</dd></div>
             <SumRow label="Amount received" value={inr(inv.amount_paid, 2)} cls="text-success" />
-            <div className="flex justify-between rounded-lg bg-danger-light px-3 py-2"><dt className="font-semibold text-danger">Outstanding balance</dt><dd className="font-extrabold text-danger">{inr(Math.max(0, inv.balance), 2)}</dd></div>
+            <div className="flex justify-between rounded-lg bg-danger-light px-3 py-2"><dt className="font-semibold text-danger">Outstanding balance</dt><dd className="font-extrabold tabular-nums text-danger">{inr(Math.max(0, inv.balance), 2)}</dd></div>
           </dl>
         </Card>
         <Card title="Email history" bodyClass="p-0">
@@ -514,6 +749,7 @@ export function InvoiceView() {
         )}
       </Card>
       {inv.notes && <Card title="Notes" className="mt-6"><p className="whitespace-pre-line text-sm text-slate-600">{inv.notes}</p></Card>}
+      <DiscountModal open={discOpen} onClose={() => setDiscOpen(false)} inv={inv} onSaved={() => { reload(true); announceChange(); }} />
       <PaymentModal open={pay} onClose={() => setPay(false)} patient={{ id: inv.patient_id, full_name: inv.patient_name, patient_code: inv.patient_code, mobile: inv.mobile }} invoice={inv} onSaved={() => reload(true)} />
       <Modal
         open={mail}

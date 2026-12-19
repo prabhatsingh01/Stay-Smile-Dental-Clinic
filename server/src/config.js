@@ -21,7 +21,16 @@ export const config = {
   // Used only when DATABASE_URL is empty: an embedded PostgreSQL (PGlite) for local development.
   pgliteDir: process.env.PGLITE_DIR || path.join(ROOT, '.data', 'pglite'),
   jwtSecret: process.env.JWT_SECRET || 'dev-only-insecure-secret-change-me-please-0000',
-  jwtExpires: process.env.JWT_EXPIRES || '12h',
+  // Session length without "Remember me" (hours; JWT_EXPIRES like "12h" is still honoured) and with it (days).
+  // Both are enforced in the JWT expiry and in the auth_sessions row.
+  sessionHours: Math.max(1, Number(process.env.SESSION_HOURS || String(process.env.JWT_EXPIRES || '12h').replace(/h$/i, '') || 12) || 12),
+  rememberDays: Math.max(1, Number(process.env.REMEMBER_ME_DAYS || 30) || 30),
+  // Google rating (Places API). The key stays on the server and is never sent to the browser.
+  google: {
+    placesKey: process.env.GOOGLE_PLACES_API_KEY || '',
+    placeId: process.env.GOOGLE_PLACE_ID || '',
+    cacheHours: Math.max(1, Number(process.env.GOOGLE_RATING_CACHE_HOURS || 12) || 12),
+  },
   clientOrigin: process.env.CLIENT_ORIGIN || 'http://localhost:5173',
   // Public address of the website, used in password reset links. Defaults to CLIENT_ORIGIN.
   appUrl: process.env.APP_URL || process.env.CLIENT_ORIGIN || 'http://localhost:5173',

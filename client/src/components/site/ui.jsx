@@ -1,4 +1,5 @@
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
+import { SITE_NAME, pageMeta } from '../../seo/meta.js';
 import { Activity as IActivity, AlignCenter as IAlignCenter, Anchor as IAnchor, CalendarCheck as ICalendarCheck, Circle as ICircle, Crown as ICrown, HeartHandshake as IHeartHandshake, Layers as ILayers, LayoutGrid as ILayoutGrid, Link as ILink, MapPin as IMapPin, Minus as IMinus, Scissors as IScissors, ShieldCheck as IShieldCheck, Smile as ISmile, Sparkles as ISparkles, Square as ISquare, Zap as IZap } from 'lucide-react';
 
 // Only the icons the content uses are bundled.
@@ -14,16 +15,37 @@ export function Icon({ name, ...props }) {
   return <C {...props} />;
 }
 
-/** Page title + meta description (React 19 hoists these into <head>). */
-export function Seo({ title, description, noindex = false }) {
+/**
+ * Page title, description, canonical URL, Open Graph / Twitter tags and structured data (React 19 hoists them into <head>).
+ * Defaults come from src/seo/meta.js for the current path, the same source the build uses for the pre-rendered pages.
+ */
+export function Seo({ title, description, noindex = false, schema }) {
   const { settings } = useSettings();
-  const full = title ? `${title} | Stay Smile Dental Care` : settings.seo?.titleSuffix || 'Stay Smile Dental Care';
+  const { pathname } = useLocation();
+  const meta = noindex ? null : pageMeta(pathname, settings);
+  const full = title ? `${title} | ${SITE_NAME}` : meta?.title || SITE_NAME;
+  const desc = description || meta?.description || settings.seo?.description || '';
+  const ld = schema || meta?.schema || [];
   return (
     <>
       <title>{full}</title>
-      <meta name="description" content={description || settings.seo?.description || ''} />
+      <meta name="description" content={desc} />
+      {noindex ? <meta name="robots" content="noindex, nofollow" /> : <meta name="robots" content="index, follow, max-image-preview:large" />}
+      {meta && <link rel="canonical" href={meta.canonical} />}
+      <meta property="og:type" content={pathname === '/' ? 'website' : 'article'} />
+      <meta property="og:site_name" content={SITE_NAME} />
+      <meta property="og:locale" content="en_IN" />
       <meta property="og:title" content={full} />
-      {noindex && <meta name="robots" content="noindex" />}
+      <meta property="og:description" content={desc} />
+      {meta && <meta property="og:url" content={meta.canonical} />}
+      {meta && <meta property="og:image" content={meta.image} />}
+      <meta name="twitter:card" content="summary_large_image" />
+      <meta name="twitter:title" content={full} />
+      <meta name="twitter:description" content={desc} />
+      {meta && <meta name="twitter:image" content={meta.image} />}
+      {ld.map((obj, i) => (
+        <script key={i} type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(obj).replace(/</g, '\\u003c') }} />
+      ))}
     </>
   );
 }
@@ -81,7 +103,7 @@ export function PageHero({ eyebrow, title, text, image, children }) {
         </div>
         {image && (
           <div className="relative hidden lg:block">
-            <img src={image} alt="" className="h-80 w-full rounded-4xl object-cover shadow-soft" loading="eager" />
+            <img src={image} alt={typeof title === 'string' ? title : ''} className="h-80 w-full rounded-4xl object-cover shadow-soft" loading="lazy" decoding="async" width="1200" height="800" />
           </div>
         )}
       </div>
@@ -90,23 +112,22 @@ export function PageHero({ eyebrow, title, text, image, children }) {
 }
 
 export function RatingBadge({ dark = false }) {
-  const { settings } = useSettings();
-  const r = settings.clinic.rating || {};
-  if (!r.value) return null;
-  const Wrap = r.googleUrl ? 'a' : 'div';
+  const { rating: r } = useSettings();
+  if (!r?.value) return null;
+  const Wrap = r.url ? 'a' : 'div';
   return (
     <Wrap
-      {...(r.googleUrl ? { href: r.googleUrl, target: '_blank', rel: 'noopener noreferrer' } : {})}
+      {...(r.url ? { href: r.url, target: '_blank', rel: 'noopener noreferrer' } : {})}
       className={`inline-flex items-center gap-3 rounded-2xl ${dark ? 'bg-white/10 text-white' : 'bg-white text-ink shadow-card'} px-4 py-2.5`}
-      title={r.verified ? 'Google rating' : 'Rating as supplied by the clinic; to be verified against the live Google listing'}
+      title={r.live ? 'Live Google rating' : 'Rating entered by the clinic (live Google rating not connected yet)'}
     >
-      <span className="flex text-amber-400">
+      <span className="flex text-amber-400" aria-hidden="true">
         {[1, 2, 3, 4, 5].map((i) => (
           <Star key={i} className="h-4 w-4" fill={i <= Math.round(r.value) ? 'currentColor' : 'none'} />
         ))}
       </span>
       <span className="text-sm">
-        <b className="font-display text-base">{r.value}/5</b> <span className={dark ? 'text-white/80' : 'text-ink-muted'}>Google rating · {r.count} reviews</span>
+        <b className="font-display text-base">{Number(r.value).toFixed(1)}/5</b> <span className={dark ? 'text-white/80' : 'text-ink-muted'}>Google rating · {r.count} reviews</span>
       </span>
     </Wrap>
   );
@@ -166,7 +187,7 @@ export function TreatmentCard({ t, delay = 0 }) {
   return (
     <Reveal delay={delay} className="card card-hover group flex flex-col overflow-hidden">
       <Link to={`/treatments/${t.slug}`} className="relative block aspect-[16/10] overflow-hidden">
-        <img src={photo(t.photo, 700)} alt={t.name} loading="lazy" className="h-full w-full object-cover transition duration-500 group-hover:scale-105" />
+        <img src={photo(t.photo, 700)} alt={t.name} loading="lazy" decoding="async" width="640" height="400" className="h-full w-full object-cover transition duration-500 group-hover:scale-105" />
         <span className="absolute left-4 top-4 grid h-11 w-11 place-items-center rounded-2xl bg-white/95 text-brand-700 shadow-card">
           <Icon name={t.icon} className="h-5 w-5" />
         </span>

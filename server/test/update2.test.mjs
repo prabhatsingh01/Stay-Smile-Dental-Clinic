@@ -404,7 +404,7 @@ test('13-15. staff cannot reach clinic-wide finance; staff can take payments; ad
   assert.equal(cat.data[0].totals.expenses, 1900);
 });
 
-test('16-17. admin password reset by email: single use, expiry, no account disclosure, old sessions end', async () => {
+test('16-17. admin and staff password reset by email: single use, expiry, no account disclosure, old sessions end', async () => {
   // Make SMTP valid again for this test
   await api('PUT', '/admin/smtp', { host: '127.0.0.1', port: smtpPort, secure: false, user: 'clinic@test.local', password: 'app-password-1234', fromEmail: 'clinic@test.local' });
   inbox.length = 0;
@@ -418,15 +418,18 @@ test('16-17. admin password reset by email: single use, expiry, no account discl
   const mail = await waitFor(() => inbox.find((m) => m.to.includes('owner@test.local')));
   assert.ok(mail, 'reset email sent to the admin');
   await new Promise((r) => setTimeout(r, 300));
-  assert.equal(inbox.filter((m) => !m.to.includes('owner@test.local')).length, 0, 'no email for unknown or staff accounts');
+  // Staff accounts get their own link (to the staff reset page); unknown addresses get nothing.
+  const staffMail = await waitFor(() => inbox.find((m) => m.to.includes('reception@test.local')));
+  assert.ok(staffMail && staffMail.raw.replace(/=\r?\n/g, '').replace(/=3D/g, '=').includes('/staff/reset-password?token='), 'staff reset link');
+  assert.equal(inbox.filter((m) => !m.to.includes('owner@test.local') && !m.to.includes('reception@test.local')).length, 0, 'no email for unknown accounts');
   const body = mail.raw.replace(/=\r?\n/g, '').replace(/=3D/g, '=');
   const token = body.match(/reset-password\?token=([A-Za-z0-9_-]+)/)[1];
   assert.ok(body.includes('https://clinic.example.test/admin/reset-password?token='));
   assert.ok(!body.includes('owner-pass-123'), 'never emails the old password');
 
   const rows = await db.many('SELECT * FROM password_resets');
-  assert.equal(rows.length, 1);
-  assert.notEqual(rows[0].token_hash, token); // only a hash is stored
+  assert.equal(rows.length, 2); // one for the admin, one for the staff account
+  assert.ok(rows.every((x) => x.token_hash !== token)); // only hashes are stored // only a hash is stored
   const minutes = (new Date(rows[0].expires_at) - new Date(rows[0].created_at)) / 60000;
   assert.ok(minutes >= 15 && minutes <= 30);
 
@@ -463,7 +466,10 @@ test('16-17. admin password reset by email: single use, expiry, no account discl
 
 test('18. both clinic phone numbers are published for the website', async () => {
   const s = await api('GET', '/public/settings', null, 'anon');
-  assert.equal(s.data.clinic.phone, '+918076536165');
-  assert.equal(s.data.clinic.phone2, '+919555405839');
-  assert.equal(s.data.clinic.phone2Display, '95554 05839');
+  // Update 3: the numbers were swapped; Update 4: the first one is written exactly as 09555405839.
+  assert.equal(s.data.clinic.phone, '09555405839');
+  assert.equal(s.data.clinic.phoneDisplay, '09555405839');
+  assert.equal(s.data.clinic.phone2, '+918076536165');
+  assert.equal(s.data.clinic.phone2Display, '080765 36165');
+  assert.equal(s.data.clinic.adminEmail, undefined, 'the admin email is not public');
 });

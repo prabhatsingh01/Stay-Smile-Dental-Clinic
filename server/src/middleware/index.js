@@ -1,32 +1,43 @@
-import jwt from 'jsonwebtoken';
 import { ZodError } from 'zod';
 import { config } from '../config.js';
 import { db } from '../db/index.js';
 
-export const COOKIE = 'ssdc_token';
+import { COOKIE, readToken, loadSession } from '../services/sessions.js';
+
+export { COOKIE };
 
 export function httpError(status, message, extra = {}) {
   return Object.assign(new Error(message), { status, ...extra });
 }
 
-/** Verifies the session cookie (or a Bearer token) and loads the user. */
-export async function requireAuth(req, _res, next) {
-  const header = req.headers.authorization || '';
-  const token = req.cookies?.[COOKIE] || (header.startsWith('Bearer ') ? header.slice(7) : null);
+/**
+ * Verifies the JWT (signature, expiry, audience for the role), then the server-side session it names,
+ * then loads the user. The role always comes from the database, never from the browser.
+ */
+export async function requireAuth(req, res, next) {
+  // Patient and billing data must never be kept by the browser cache or a shared proxy (Back button after logout).
+  res.set('Cache-Control', 'no-store, private');
+  res.set('Pragma', 'no-cache');
+  const { token, payload } = readToken(req);
   if (!token) return next(httpError(401, 'Please sign in to continue.'));
+  if (!payload) return next(httpError(401, 'Your session has expired. Please sign in again.'));
   try {
-    const payload = jwt.verify(token, config.jwtSecret);
+    const { session, error } = await loadSession(payload);
+    if (error) return next(httpError(401, error));
     const user = await db.one('SELECT id, name, email, role, active, password_changed_at FROM users WHERE id = $1', [payload.sub]);
     if (!user || !user.active) return next(httpError(401, 'Your account is not active.'));
+    // A role change (admin <-> staff) needs a fresh sign-in, so a token can never carry stale permissions.
+    if (user.role !== payload.role || user.role !== session.role) return next(httpError(401, 'Your account was changed. Please sign in again.'));
     // A password reset or change signs out every session that was opened before it.
     if (user.password_changed_at && payload.iat * 1000 < new Date(user.password_changed_at).getTime() - 1000) {
       return next(httpError(401, 'Your password was changed. Please sign in again.'));
     }
     delete user.password_changed_at;
     req.user = user;
+    req.session = { id: session.id, remember: session.remember, expires_at: session.expires_at, login_at: session.login_at };
     next();
-  } catch {
-    next(httpError(401, 'Your session has expired. Please sign in again.'));
+  } catch (err) {
+    next(err);
   }
 }
 

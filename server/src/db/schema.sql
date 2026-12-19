@@ -324,3 +324,85 @@ CREATE TABLE IF NOT EXISTS media (
   size INTEGER NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- ============================================================================
+-- Update 3 (Dec 2026): sessions, invoice-level discounts, Google rating cache. Additive and safe to re-run.
+-- ============================================================================
+
+-- One row per sign-in. The JWT carries only this random id (sid); the token itself is never stored.
+CREATE TABLE IF NOT EXISTS auth_sessions (
+  id               TEXT PRIMARY KEY,                      -- random session id (the JWT "sid" claim)
+  user_id          INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role             TEXT NOT NULL CHECK (role IN ('admin','staff')),
+  portal           TEXT,                                  -- login page used: admin | staff
+  status           TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','logged_out','expired','revoked')),
+  remember         BOOLEAN NOT NULL DEFAULT FALSE,
+  login_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_activity_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expires_at       TIMESTAMPTZ NOT NULL,
+  logout_at        TIMESTAMPTZ,
+  end_reason       TEXT,                                  -- logout | website | password_changed | revoked | expired
+  ip               TEXT,
+  user_agent       TEXT,
+  device           TEXT                                   -- short browser / OS summary
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON auth_sessions (user_id, status);
+CREATE INDEX IF NOT EXISTS idx_sessions_login ON auth_sessions (login_at DESC);
+
+-- Password reset links now also work for staff; remember which login page asked for it.
+ALTER TABLE password_resets ADD COLUMN IF NOT EXISTS portal TEXT;
+
+-- Invoice-level discount: fixed amount or percentage of the grand subtotal.
+-- discount_total keeps holding the discount amount, so total = subtotal + expenses + medicines + additional - discount_total
+-- stays true for old and new invoices alike.
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS discount_type TEXT;
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS discount_value NUMERIC(12,2) NOT NULL DEFAULT 0;
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'invoices_discount_type_chk') THEN
+    ALTER TABLE invoices ADD CONSTRAINT invoices_discount_type_chk CHECK (discount_type IS NULL OR discount_type IN ('fixed','percent'));
+  END IF;
+END $$;
+
+-- ============================================================================
+-- Update 4 (Dec 2026): Contact Us enquiries for admin and staff. Additive and safe to re-run; no row is deleted.
+-- ============================================================================
+
+-- Enquiry reference shown to the patient (ENQ-YYYY-0001, built from the row id so it is never reused),
+-- workflow status New / In Progress / Resolved, who changed it last, and the result of the admin email alert.
+ALTER TABLE contact_messages ADD COLUMN IF NOT EXISTS enquiry_code TEXT;
+ALTER TABLE contact_messages ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
+ALTER TABLE contact_messages ADD COLUMN IF NOT EXISTS status_changed_by INT REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE contact_messages ADD COLUMN IF NOT EXISTS client_ref TEXT;
+ALTER TABLE contact_messages ADD COLUMN IF NOT EXISTS source_ip_hash TEXT;
+ALTER TABLE contact_messages ADD COLUMN IF NOT EXISTS notify_status TEXT;
+ALTER TABLE contact_messages ADD COLUMN IF NOT EXISTS notify_error TEXT;
+-- Old statuses (new / read / replied) become New / In Progress / Resolved.
+ALTER TABLE contact_messages DROP CONSTRAINT IF EXISTS contact_messages_status_check;
+UPDATE contact_messages SET status = 'in_progress' WHERE status = 'read';
+UPDATE contact_messages SET status = 'resolved' WHERE status = 'replied';
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'contact_messages_status_chk') THEN
+    ALTER TABLE contact_messages ADD CONSTRAINT contact_messages_status_chk CHECK (status IN ('new','in_progress','resolved'));
+  END IF;
+END $$;
+UPDATE contact_messages
+   SET enquiry_code = 'ENQ-' || to_char(created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY') || '-' || lpad(id::text, 4, '0')
+ WHERE enquiry_code IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_contact_code ON contact_messages (enquiry_code) WHERE enquiry_code IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_contact_client_ref ON contact_messages (client_ref) WHERE client_ref IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_contact_status ON contact_messages (status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_contact_phone ON contact_messages (phone, created_at DESC);
+
+-- Replies and follow-up notes on an enquiry: an email sent to the patient, a phone call made, or an internal note.
+CREATE TABLE IF NOT EXISTS contact_replies (
+  id         SERIAL PRIMARY KEY,
+  message_id INT NOT NULL REFERENCES contact_messages(id) ON DELETE CASCADE,
+  channel    TEXT NOT NULL CHECK (channel IN ('email','phone','note')),
+  body       TEXT NOT NULL,
+  to_email   TEXT,
+  status     TEXT NOT NULL CHECK (status IN ('sent','failed','logged')),
+  error      TEXT,
+  created_by INT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_contact_replies_msg ON contact_replies (message_id, id);

@@ -125,8 +125,8 @@ export function GalleryPreview() {
 }
 
 export function Testimonials({ withHeading = true }) {
-  const { settings } = useSettings();
-  const r = settings.clinic.rating || {};
+  const { rating } = useSettings();
+  const r = rating || {};
   const [items, setItems] = useState(null);
   useEffect(() => {
     api.get('/public/testimonials').then(setItems).catch(() => setItems([]));
@@ -140,21 +140,21 @@ export function Testimonials({ withHeading = true }) {
             <h2 className="mt-4 text-3xl font-extrabold text-white sm:text-4xl">What our patients say</h2>
           </Reveal>
         )}
-        <Reveal className="mx-auto mt-10 flex max-w-xl flex-col items-center rounded-3xl bg-white/10 p-8 text-center backdrop-blur">
-          <p className="font-display text-6xl font-extrabold">{r.value}</p>
+        {r.value && <Reveal className="mx-auto mt-10 flex max-w-xl flex-col items-center rounded-3xl bg-white/10 p-8 text-center backdrop-blur">
+          <p className="font-display text-6xl font-extrabold">{Number(r.value).toFixed(1)}</p>
           <div className="mt-2 flex text-amber-300">
             {[1, 2, 3, 4, 5].map((i) => (
               <Star key={i} className="h-6 w-6" fill={i <= Math.round(r.value) ? 'currentColor' : 'none'} />
             ))}
           </div>
           <p className="mt-3 text-brand-100">Google rating · {r.count} reviews</p>
-          {!r.verified && <p className="mt-2 text-xs text-brand-100/70">Rating as supplied by the clinic for reference.</p>}
-          {r.googleUrl && (
-            <a href={r.googleUrl} target="_blank" rel="noopener noreferrer" className="btn mt-5 bg-white text-brand-800 hover:bg-brand-50">
+          {!r.live && <p className="mt-2 text-xs text-brand-100/70">Rating as supplied by the clinic for reference.</p>}
+          {r.url && (
+            <a href={r.url} target="_blank" rel="noopener noreferrer" className="btn mt-5 bg-white text-brand-800 hover:bg-brand-50">
               Read reviews on Google <ExternalLink className="h-4 w-4" />
             </a>
           )}
-        </Reveal>
+        </Reveal>}
         {items && items.length > 0 && (
           <div className="mt-10 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
             {items.map((t, i) => (

@@ -63,7 +63,7 @@ export async function refreshInvoiceStatus(q, invoiceId) {
   await q.query(
     `UPDATE invoices i SET status = CASE
         WHEN i.status = 'cancelled' THEN 'cancelled'
-        WHEN paid.s >= i.total - 0.009 AND i.total > 0 THEN 'paid'
+        WHEN paid.s >= i.total - 0.009 AND (i.total > 0 OR i.discount_total > 0) THEN 'paid' -- a 100% discount settles the bill
         WHEN paid.s > 0 THEN 'partial'
         ELSE 'unpaid' END
      FROM (SELECT COALESCE(SUM(amount),0) AS s FROM payments WHERE invoice_id = $1 AND status = 'success') paid

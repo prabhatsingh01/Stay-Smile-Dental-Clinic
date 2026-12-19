@@ -1,13 +1,14 @@
 import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { Download, Plus, Save, Trash2, Upload, Send, ShieldCheck, Star, X } from 'lucide-react';
+import { Navigate, useSearchParams } from 'react-router-dom';
+import { Download, Plus, RefreshCw, Save, Trash2, Upload, Send, ShieldCheck, Star, X } from 'lucide-react';
 import { api, fileUrl } from '../../lib/api.js';
 import { useApi } from '../../lib/hooks.js';
 import { cap, DAY_NAMES, fmtDate, fmtDateTime } from '../../lib/format.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useSettings } from '../../context/SettingsContext.jsx';
 import { GALLERY_CATEGORIES } from '../../data/content.js';
-import { Badge, Card, Empty, ErrorBox, Input, Loading, Modal, PageHeader, Select, StatusBadge, Textarea, downloadFile, useConfirm, useToast } from '../../components/admin/ui.jsx';
+import { Badge, Card, Empty, ErrorBox, Input, Loading, Modal, PageHeader, Pagination, Select, StatusBadge, Textarea, downloadFile, useConfirm, useToast } from '../../components/admin/ui.jsx';
+import { qs } from '../../lib/api.js';
 
 const ALL_TABS = [
   { key: 'clinic', label: 'Clinic info', admin: true },
@@ -15,10 +16,10 @@ const ALL_TABS = [
   { key: 'doctor', label: 'Doctor profile', admin: true },
   { key: 'gallery', label: 'Gallery' },
   { key: 'testimonials', label: 'Testimonials' },
-  { key: 'messages', label: 'Enquiries' },
   { key: 'sms', label: 'SMS', admin: true },
   { key: 'email', label: 'Email (SMTP)', admin: true },
   { key: 'users', label: 'Users', admin: true },
+  { key: 'sessions', label: 'Login sessions', admin: true },
   { key: 'system', label: 'Backup & audit', admin: true },
 ];
 
@@ -28,6 +29,8 @@ export default function Settings() {
   const tabs = ALL_TABS.filter((t) => isAdmin || !t.admin);
   const tab = tabs.find((t) => t.key === params.get('tab'))?.key || tabs[0].key;
   const all = useApi('/admin/settings');
+  // Enquiries moved to their own page (Contact Enquiries); old links still land there.
+  if (params.get('tab') === 'messages') return <Navigate to="/admin/enquiries" replace />;
 
   return (
     <div className="space-y-6">
@@ -49,10 +52,10 @@ export default function Settings() {
           {tab === 'doctor' && <DoctorTab initial={all.data.doctor} doctors={all.data.doctors} onSaved={all.reload} />}
           {tab === 'gallery' && <GalleryTab />}
           {tab === 'testimonials' && <TestimonialsTab />}
-          {tab === 'messages' && <MessagesTab />}
           {tab === 'sms' && <SmsTab initial={all.data.sms} meta={all.data._meta} onSaved={all.reload} />}
           {tab === 'email' && <SmtpTab />}
           {tab === 'users' && <UsersTab />}
+          {tab === 'sessions' && <SessionsTab />}
           {tab === 'system' && <SystemTab />}
         </>
       )}
@@ -103,9 +106,9 @@ function ClinicTab({ initial, onSaved }) {
         <Input label="Clinic name" value={c.name} onChange={(e) => set('name', e.target.value)} />
         <Input label="Lead doctor" value={c.doctor} onChange={(e) => set('doctor', e.target.value)} />
         <Textarea className="md:col-span-2" label="Address" rows={2} value={c.address} onChange={(e) => set('address', e.target.value)} />
-        <Input label="Phone (for calling, with country code)" value={c.phone} onChange={(e) => set('phone', e.target.value)} hint="e.g. +918076536165" />
+        <Input label="Phone (for calling)" value={c.phone} onChange={(e) => set('phone', e.target.value)} hint="Shown first everywhere on the website, e.g. 09555405839 (kept exactly as typed, leading zero included)" />
         <Input label="Phone (as displayed)" value={c.phoneDisplay} onChange={(e) => set('phoneDisplay', e.target.value)} />
-        <Input label="Second phone (for calling, with country code)" value={c.phone2 || ''} onChange={(e) => set('phone2', e.target.value)} hint="e.g. +919555405839. Leave blank to show one number." />
+        <Input label="Second phone (for calling, with country code)" value={c.phone2 || ''} onChange={(e) => set('phone2', e.target.value)} hint="Shown second, e.g. +918076536165. Leave blank to show one number." />
         <Input label="Second phone (as displayed)" value={c.phone2Display || ''} onChange={(e) => set('phone2Display', e.target.value)} />
         <Input label="Email (optional)" type="email" value={c.email || ''} onChange={(e) => set('email', e.target.value)} hint="Left blank, no email is shown on the website" />
         <Input
@@ -114,9 +117,22 @@ function ClinicTab({ initial, onSaved }) {
           onChange={(e) => set('whatsapp', e.target.value)}
           hint="Enter only after confirming this number uses WhatsApp. While empty, the WhatsApp button is hidden on the website."
         />
+        <Input
+          label="Administrator email"
+          type="email"
+          value={c.adminEmail || ''}
+          onChange={(e) => set('adminEmail', e.target.value)}
+          hint="Not shown on the website. New Contact Us enquiries are emailed here, and patients' replies to invoice emails come here (Reply-To). The admin's login email is changed under Users."
+        />
+        <label className="flex items-start gap-2 self-end pb-2 text-sm text-ink-soft">
+          <input type="checkbox" className="mt-0.5 h-4 w-4 accent-brand-700" checked={!!c.enquiryNotifyStaff} onChange={(e) => set('enquiryNotifyStaff', e.target.checked)} />
+          Also email new Contact Us enquiries to every active staff account (staff always see them under Contact Enquiries)
+        </label>
         <Input className="md:col-span-2" label="Google Maps search text" value={c.mapQuery} onChange={(e) => set('mapQuery', e.target.value)} hint="Used for the map embed and directions link" />
       </div>
       <h3 className="mt-8 font-display text-base font-bold">Google rating</h3>
+      <GoogleRatingPanel />
+      <p className="mt-4 text-xs text-slate-500">Fallback figures, shown only until the live Google rating is connected (or if Google has never answered):</p>
       <div className="mt-3 grid gap-4 md:grid-cols-4">
         <Input label="Rating" type="number" step="0.1" min="0" max="5" value={c.rating?.value ?? ''} onChange={(e) => setR('value', e.target.value === '' ? null : Number(e.target.value))} />
         <Input label="Number of reviews" type="number" min="0" value={c.rating?.count ?? ''} onChange={(e) => setR('count', e.target.value === '' ? null : Number(e.target.value))} />
@@ -409,37 +425,6 @@ function TestimonialsTab() {
   );
 }
 
-function MessagesTab() {
-  const { data, error, loading, reload } = useApi('/admin/messages?limit=100');
-  const setStatus = (m, status) => api.patch(`/admin/messages/${m.id}`, { status }).then(() => reload(true));
-  return (
-    <Card title="Contact form enquiries" bodyClass="p-0">
-      <ErrorBox error={error} onRetry={reload} />
-      {loading && !data ? <Loading /> : !data?.rows.length ? <Empty title="No enquiries yet" /> : (
-        <ul className="divide-y divide-slate-100">
-          {data.rows.map((m) => (
-            <li key={m.id} className={`px-5 py-4 ${m.status === 'new' ? 'bg-brand-50/40' : ''}`}>
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="font-semibold">{m.name}</p>
-                <a className="text-sm text-brand-700" href={`tel:${m.phone}`}>{m.phone}</a>
-                {m.email && <a className="text-sm text-brand-700" href={`mailto:${m.email}`}>{m.email}</a>}
-                <StatusBadge status={m.status} />
-                <span className="ml-auto text-xs text-slate-400">{fmtDateTime(m.created_at)}</span>
-              </div>
-              {m.subject && <p className="mt-1 text-sm font-medium">{m.subject}</p>}
-              <p className="mt-1 whitespace-pre-line text-sm text-slate-600">{m.message}</p>
-              <div className="mt-2 flex gap-2">
-                {m.status !== 'read' && <button type="button" className="btn-ghost btn-sm" onClick={() => setStatus(m, 'read')}>Mark read</button>}
-                {m.status !== 'replied' && <button type="button" className="btn-ghost btn-sm" onClick={() => setStatus(m, 'replied')}>Mark replied</button>}
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Card>
-  );
-}
-
 function SmsTab({ initial, meta, onSaved }) {
   const [s, setS] = useState(initial);
   const [test, setTest] = useState('');
@@ -700,5 +685,122 @@ function SystemTab() {
         )}
       </Card>
     </div>
+  );
+}
+
+/** Live Google rating (Places API) status, with a manual refresh. The API key itself never reaches the browser. */
+function GoogleRatingPanel() {
+  const { data, error, loading, reload } = useApi('/admin/google-rating');
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const refresh = async () => {
+    setBusy(true);
+    setMsg('');
+    try {
+      await api.post('/admin/google-rating/refresh', {});
+      toast('Google rating updated');
+      reload(true);
+    } catch (e) {
+      setMsg(e.message);
+      reload(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (loading && !data) return <Loading />;
+  if (error) return <ErrorBox error={error} onRetry={reload} />;
+  return (
+    <div className="mt-3 rounded-xl border border-line bg-brand-50/40 p-4 text-sm">
+      {data.configured ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="font-semibold text-ink">
+              {data.rating ? <>Live: {Number(data.rating).toFixed(1)} / 5 from {data.count} Google reviews</> : 'Connected, waiting for the first update'}
+            </p>
+            <p className="text-xs text-slate-500">
+              {data.fetchedAt ? `Last updated ${fmtDateTime(data.fetchedAt)}. ` : ''}Refreshed automatically every {data.cacheHours} hours and daily.
+              {data.url && <> <a className="font-semibold text-brand-700 underline" href={data.url} target="_blank" rel="noreferrer">Open listing</a></>}
+            </p>
+            {data.lastError && <p className="mt-1 text-xs text-danger">Last attempt failed: {data.lastError}{data.rating ? ' (the last good rating is still shown)' : ''}</p>}
+          </div>
+          <button type="button" className="btn-secondary btn-sm" disabled={busy} onClick={refresh}><RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} /> Refresh now</button>
+        </div>
+      ) : (
+        <p className="text-slate-600">
+          Not connected. Add <code className="rounded bg-white px-1">GOOGLE_PLACES_API_KEY</code> (and optionally <code className="rounded bg-white px-1">GOOGLE_PLACE_ID</code>) to the server&apos;s environment variables; the website then shows the live Google rating and review count automatically. Setup steps are in README.md.
+        </p>
+      )}
+      {msg && <p className="mt-2 text-xs text-danger" role="alert">{msg}</p>}
+    </div>
+  );
+}
+
+const SESSION_TONE = { active: 'green', logged_out: 'gray', expired: 'amber', revoked: 'red' };
+const END_REASON = { logout: 'Signed out', website: 'Left for the website', password_changed: 'Password changed', revoked: 'Revoked', expired: 'Expired' };
+
+/** Admin and staff login sessions: who signed in, when, from which device, and whether the session is still valid. */
+function SessionsTab() {
+  const [f, setF] = useState({ role: '', status: '' });
+  const [page, setPage] = useState(1);
+  const { data, error, loading, reload } = useApi(`/auth/sessions${qs({ ...f, page, limit: 25 })}`);
+  const toast = useToast();
+  const [confirm, dialog] = useConfirm();
+  const revoke = async (s) => {
+    if (!(await confirm({ title: 'End this session?', message: `${s.user_name} will be signed out on ${s.device || 'that device'} and must sign in again.`, danger: true, confirmLabel: 'End session' }))) return;
+    try {
+      const r = await api.post(`/auth/sessions/${encodeURIComponent(s.key)}/revoke`, {});
+      toast('Session ended');
+      if (r.current) window.dispatchEvent(new CustomEvent('auth:expired'));
+      else reload(true);
+    } catch (e) {
+      toast(e.message, 'error');
+    }
+  };
+  return (
+    <Card title="Login sessions" bodyClass="p-0">
+      <p className="border-b border-slate-100 px-5 py-3 text-sm text-slate-500">
+        Every admin and staff sign-in is recorded here. Signing out, leaving the dashboard for the website, a password change or ending a session below makes that session&apos;s token useless at once. Passwords and tokens are never stored in this log.
+      </p>
+      <div className="grid gap-3 border-b border-slate-100 p-4 sm:grid-cols-3">
+        <Select label="Role" value={f.role} onChange={(e) => { setPage(1); setF({ ...f, role: e.target.value }); }}>
+          <option value="">Admin and staff</option>
+          <option value="admin">Admin</option>
+          <option value="staff">Staff</option>
+        </Select>
+        <Select label="Status" value={f.status} onChange={(e) => { setPage(1); setF({ ...f, status: e.target.value }); }}>
+          <option value="">Any status</option>
+          <option value="active">Active</option>
+          <option value="logged_out">Signed out</option>
+          <option value="expired">Expired</option>
+          <option value="revoked">Revoked</option>
+        </Select>
+      </div>
+      <ErrorBox error={error} onRetry={reload} />
+      {loading && !data ? <Loading /> : !data?.rows.length ? <Empty title="No sessions" /> : (
+        <div className="table-wrap">
+          <table className="tbl">
+            <thead><tr><th>User</th><th>Role</th><th>Signed in</th><th>Last activity</th><th>Signed out</th><th>Status</th><th>Device</th><th>Remember me</th><th /></tr></thead>
+            <tbody>
+              {data.rows.map((s) => (
+                <tr key={s.key}>
+                  <td><span className="font-semibold">{s.user_name}</span>{s.current && <span className="ml-1 text-xs text-slate-400">(this browser)</span>}<span className="block text-xs text-slate-500">{s.user_email}</span></td>
+                  <td><Badge tone={s.role === 'admin' ? 'purple' : 'sky'}>{cap(s.role)}</Badge></td>
+                  <td>{fmtDateTime(s.login_at)}</td>
+                  <td>{fmtDateTime(s.last_activity_at)}</td>
+                  <td>{s.logout_at ? <>{fmtDateTime(s.logout_at)}<span className="block text-xs text-slate-500">{END_REASON[s.end_reason] || ''}</span></> : <span className="text-xs text-slate-500">Expires {fmtDateTime(s.expires_at)}</span>}</td>
+                  <td><Badge tone={SESSION_TONE[s.status]}>{s.status === 'logged_out' ? 'Signed out' : cap(s.status)}</Badge></td>
+                  <td className="whitespace-normal text-xs">{s.device}<span className="block text-slate-400">{s.ip} · #{s.ref}</span></td>
+                  <td>{s.remember ? 'Yes' : 'No'}</td>
+                  <td className="text-right">{s.status === 'active' && <button type="button" className="btn-ghost btn-sm text-danger" onClick={() => revoke(s)}>End</button>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {data && <Pagination page={page} limit={25} total={data.total} onPage={setPage} />}
+      {dialog}
+    </Card>
   );
 }

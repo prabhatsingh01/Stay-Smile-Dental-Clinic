@@ -11,13 +11,9 @@ export default defineConfig({
     },
   },
   build: {
-    rollupOptions: {
-      output: {
-        manualChunks(id) {
-          if (id.includes('node_modules/recharts') || id.includes('node_modules/d3-')) return 'charts';
-          if (id.includes('node_modules/react')) return 'react';
-        },
-      },
-    },
+    // No manual chunks: forcing recharts into its own chunk made the public site preload it (464 kB).
+    // Automatic splitting keeps the charts inside the lazily loaded dashboard.
+    target: 'es2022',
+    cssCodeSplit: true,
   },
 });

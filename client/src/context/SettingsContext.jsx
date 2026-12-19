@@ -6,15 +6,15 @@ const FALLBACK = {
   clinic: {
     name: 'Stay Smile Dental Care',
     doctor: 'Dr. Bandana Kumari',
-    address: 'A-630, Hanuman Mandir Road, GD Colony, Block A, Mayur Vihar Phase III, Gharoli, Delhi – 110096, India',
-    phone: '+918076536165',
-    phoneDisplay: '080765 36165',
-    phone2: '+919555405839',
-    phone2Display: '95554 05839',
+    address: 'A-630, Hanuman Mandir Road, GD Colony, Block A, Mayur Vihar Phase III, Delhi – 110096, India',
+    // Primary number first. Kept as text so the leading zero of 09555405839 is never lost.
+    phone: '09555405839',
+    phoneDisplay: '09555405839',
+    phone2: '+918076536165',
+    phone2Display: '080765 36165',
     email: '',
     whatsapp: '',
     mapQuery: 'Stay Smile Dental Care, A-630, Hanuman Mandir Road, GD Colony, Mayur Vihar Phase III, Delhi 110096',
-    rating: { value: 4.7, count: 95, verified: false, googleUrl: '' },
     social: {},
   },
   hours: {
@@ -35,7 +35,38 @@ const FALLBACK = {
   seo: {},
 };
 
-const Ctx = createContext({ settings: FALLBACK, reload: () => {} });
+const Ctx = createContext({ settings: FALLBACK, reload: () => {}, rating: null });
+const RATING_CACHE = 'ssdc-rating';
+
+/**
+ * Google rating and review count from the server (/api/public/rating), which fetches them from the official Google
+ * Places API and caches them. Nothing is hard-coded here; until the first answer arrives the last one seen in this
+ * browser session is used, so the badge does not jump.
+ */
+function useLiveRating() {
+  const [rating, setRating] = useState(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem(RATING_CACHE)) || null;
+    } catch {
+      return null;
+    }
+  });
+  useEffect(() => {
+    api
+      .get('/public/rating')
+      .then((r) => {
+        const v = r?.value ? r : null;
+        setRating(v);
+        try {
+          sessionStorage.setItem(RATING_CACHE, JSON.stringify(v));
+        } catch {
+          /* private mode */
+        }
+      })
+      .catch(() => {});
+  }, []);
+  return rating;
+}
 
 export function SettingsProvider({ children }) {
   const [settings, setSettings] = useState(FALLBACK);
@@ -45,7 +76,8 @@ export function SettingsProvider({ children }) {
   useEffect(() => {
     reload();
   }, [reload]);
-  return <Ctx.Provider value={{ settings, reload }}>{children}</Ctx.Provider>;
+  const rating = useLiveRating();
+  return <Ctx.Provider value={{ settings, reload, rating }}>{children}</Ctx.Provider>;
 }
 
 export const useSettings = () => useContext(Ctx);

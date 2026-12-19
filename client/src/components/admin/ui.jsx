@@ -1,6 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Info, Loader2, Search, X, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Eye, EyeOff, Info, Loader2, Search, X, XCircle } from 'lucide-react';
 import { api } from '../../lib/api.js';
 import { useDebounced } from '../../lib/hooks.js';
 import { cap } from '../../lib/format.js';
@@ -139,6 +139,9 @@ const STATUS = {
   completed: ['green', 'Completed'],
   email_sent: ['green', 'Sent'],
   email_failed: ['red', 'Failed'],
+  // contact enquiries (in_progress above)
+  new: ['red', 'New'],
+  resolved: ['green', 'Resolved'],
 };
 export function StatusBadge({ status }) {
   const [tone, label] = STATUS[status] || ['gray', cap(status)];
@@ -251,7 +254,11 @@ export function Field({ label, error, hint, children, className = '', required }
 export function Input({ label, error, hint, className = '', required, ...props }) {
   return (
     <Field label={label} error={error} hint={hint} className={className} required={required}>
-      <input className={`input ${error ? 'input-error' : ''}`} aria-invalid={!!error} {...props} />
+      {props.type === 'password' ? (
+        <PasswordInput invalid={!!error} aria-invalid={!!error} aria-label={typeof label === 'string' ? label : undefined} {...props} />
+      ) : (
+        <input className={`input ${error ? 'input-error' : ''}`} aria-invalid={!!error} {...props} />
+      )}
     </Field>
   );
 }
@@ -424,4 +431,78 @@ export function downloadFile(url) {
   document.body.appendChild(a);
   a.click();
   a.remove();
+}
+
+/**
+ * Password field with a show/hide (eye) button inside it.
+ *
+ * - Always starts hidden (type="password"); it becomes type="text" only while the user has clicked the eye button.
+ *   The "shown" state lives only in this component's memory: it is never saved, so a page refresh, a new visit or a
+ *   sign-out always brings the field back hidden and empty.
+ * - It hides itself again when the form is submitted and when the tab is hidden or left, so a visible password is
+ *   never left on screen (or saved by the browser as plain text).
+ * - The typed password is kept only in the input's own value, not mirrored into a value="" attribute in the page's
+ *   HTML, so it cannot be read from the page source or by CSS/extensions that read attributes.
+ * The parent still controls it with value/onChange; setting value to '' clears the field.
+ */
+// eslint-disable-next-line no-unused-vars
+export function PasswordInput({ id: givenId, value, onChange, autoComplete = 'current-password', className = '', invalid = false, type: _type, defaultValue: _dv, ...rest }) {
+  const [show, setShow] = useState(false);
+  const ref = useRef(null);
+  // Only the first value is given to React as defaultValue. React copies a controlled value (and any later
+  // defaultValue) into the value="..." attribute of the HTML, which would put the typed password in the page source.
+  const [initial] = useState(() => value ?? '');
+  const autoId = useId();
+  const id = givenId || autoId;
+
+  // Keep the DOM value in step when the parent changes it (for example clearing the form).
+  useEffect(() => {
+    const el = ref.current;
+    if (el && value !== undefined && el.value !== (value ?? '')) el.value = value ?? '';
+  }, [value]);
+
+  useEffect(() => {
+    const el = ref.current;
+    const form = el?.form;
+    const hide = () => setShow(false);
+    const onVisibility = () => document.visibilityState === 'hidden' && setShow(false);
+    form?.addEventListener('submit', hide);
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', hide);
+    return () => {
+      form?.removeEventListener('submit', hide);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', hide);
+    };
+  }, []);
+
+  return (
+    <div className="relative">
+      <input
+        ref={ref}
+        id={id}
+        type={show ? 'text' : 'password'}
+        className={`input pr-11 ${invalid ? 'input-error' : ''} ${className}`}
+        autoComplete={autoComplete}
+        defaultValue={initial}
+        onChange={onChange}
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        {...rest}
+      />
+      <button
+        type="button"
+        onMouseDown={(e) => e.preventDefault() /* keep focus and the cursor in the field */}
+        onClick={() => setShow((v) => !v)}
+        className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-r-lg text-slate-500 hover:text-brand-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600"
+        aria-label={show ? 'Hide password' : 'Show password'}
+        aria-pressed={show}
+        aria-controls={id}
+        title={show ? 'Hide password' : 'Show password'}
+      >
+        {show ? <EyeOff className="h-[18px] w-[18px]" aria-hidden="true" /> : <Eye className="h-[18px] w-[18px]" aria-hidden="true" />}
+      </button>
+    </div>
+  );
 }

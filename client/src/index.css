@@ -70,8 +70,9 @@
   .admin-card { @apply rounded-xl border border-line bg-white shadow-card; }
   .table-wrap { @apply overflow-x-auto; }
   .tbl { @apply min-w-full text-sm; }
-  .tbl th { @apply whitespace-nowrap border-b border-line bg-brand-50 px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500; }
-  .tbl td { @apply whitespace-nowrap border-b border-line/70 px-3 py-2.5 text-slate-700; }
+  .tbl :where(th) { @apply whitespace-nowrap border-b border-line bg-brand-50 px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500; }
+  /* :where() keeps this rule weak, so utilities on a cell (whitespace-normal, break-words) can let long text wrap. */
+  .tbl :where(td) { @apply whitespace-nowrap border-b border-line/70 px-3 py-2.5 text-slate-700; }
   .tbl tbody tr { @apply transition hover:bg-brand-50; }
 }
 

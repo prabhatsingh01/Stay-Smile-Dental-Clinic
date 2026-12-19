@@ -13,6 +13,8 @@ import { config, ROOT } from './config.js';
 import { initDb, db } from './db/index.js';
 import { requireAuth, notFound, errorHandler } from './middleware/index.js';
 import { seedSettings } from './services/settings.js';
+import { refreshGoogleRating, googleConfigured } from './services/googleRating.js';
+import { expireOldSessions } from './services/sessions.js';
 import { startScheduler, processDateNotifications, refreshNotificationsIfStale } from './services/notifications.js';
 import authRoutes from './routes/auth.js';
 import publicRoutes from './routes/public.js';
@@ -25,6 +27,7 @@ import dashboardRoutes from './routes/dashboard.js';
 import notificationRoutes from './routes/notifications.js';
 import reportRoutes from './routes/reports.js';
 import adminRoutes from './routes/admin.js';
+import enquiryRoutes from './routes/enquiries.js';
 
 async function ensureAdmin() {
   const { n } = await db.one('SELECT COUNT(*)::int AS n FROM users');
@@ -66,6 +69,12 @@ export async function createApp() {
       crossOriginEmbedderPolicy: false,
     }),
   );
+  app.use((req, res, next) => {
+    // The site needs no camera, microphone, location or payment APIs; API answers are never indexed by search engines.
+    res.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()');
+    if (req.path.startsWith('/api')) res.set('X-Robots-Tag', 'noindex, nofollow');
+    next();
+  });
   app.use(cors({ origin: config.clientOrigin, credentials: true }));
   app.use(compression());
   app.use(express.json({ limit: '1mb' }));
@@ -98,8 +107,12 @@ export async function createApp() {
   app.get('/api/cron/notifications', async (req, res) => {
     if (!process.env.CRON_SECRET || req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`) return res.status(401).json({ error: 'Unauthorized' });
     await processDateNotifications();
-    res.json({ ok: true });
+    await expireOldSessions().catch(() => {});
+    // Daily refresh of the Google rating (the website also refreshes it on demand when the cache is older than 12 hours).
+    const rating = googleConfigured() ? await refreshGoogleRating().then(() => 'updated', (e) => `failed: ${e.message}`) : 'not configured';
+    res.json({ ok: true, rating });
   });
+  app.use('/api/enquiries', requireAuth, enquiryRoutes);
   app.use('/api/reports', requireAuth, reportRoutes);
   app.use('/api/admin', requireAuth, adminRoutes);
   app.use('/api', notFound);
@@ -107,8 +120,17 @@ export async function createApp() {
   // In production the built React site is served by the same server.
   const dist = path.resolve(ROOT, '..', 'client', 'dist');
   if (fs.existsSync(dist)) {
-    app.use(express.static(dist, { maxAge: '7d', index: false }));
-    app.get(/^(?!\/api|\/uploads).*/, (_req, res) => res.sendFile(path.join(dist, 'index.html')));
+    // Hashed build files are cached for a year; pages are always revalidated.
+    app.use('/assets', express.static(path.join(dist, 'assets'), { maxAge: '365d', immutable: true }));
+    app.use(express.static(dist, { maxAge: '7d', index: false, extensions: [] }));
+    // Pre-rendered public pages (dist/<path>.html, see client/scripts/prerender.mjs); everything else gets the app shell.
+    app.get(/^(?!\/api|\/uploads).*/, (req, res) => {
+      const clean = req.path.replace(/\/+$/, '') || '/';
+      const file = clean === '/' ? path.join(dist, 'index.html') : path.join(dist, `${clean.slice(1)}.html`);
+      const safe = file.startsWith(dist + path.sep) && /^[a-z0-9\-/]*$/i.test(clean) && fs.existsSync(file);
+      res.set('Cache-Control', 'no-cache');
+      res.sendFile(safe ? file : fs.existsSync(path.join(dist, 'app.html')) ? path.join(dist, 'app.html') : path.join(dist, 'index.html'));
+    });
   }
   app.use(errorHandler);
   return app;

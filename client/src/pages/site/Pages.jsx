@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, CalendarPlus, CheckCircle2, ChevronLeft, ChevronRight, Clock, Eye, Home as HomeIcon, Loader2, Mail, MapPin, Phone, Send, Target, X } from 'lucide-react';
 import { api } from '../../lib/api.js';
@@ -10,10 +10,12 @@ import { DoctorPhoto, HoursTable, Icon, MapEmbed, PageHero, Reveal, SectionHeadi
 import { BookingSection, DoctorIntro, LocationStrip, Testimonials, WhyChooseUs, useGallery } from '../../components/site/Sections.jsx';
 import BookingForm from '../../components/site/BookingForm.jsx';
 
+const newClientRef = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+
 export function About() {
   return (
     <>
-      <Seo title="About Us" description="Learn about Stay Smile Dental Care, a patient-focused dental clinic led by Dr. Bandana Kumari in Mayur Vihar Phase III, Delhi." />
+      <Seo />
       <PageHero eyebrow="About Us" title="Welcome to Stay Smile Dental Care" text="Stay Smile Dental Care, led by Dr. Bandana Kumari, is dedicated to providing patient-focused dental care in Mayur Vihar Phase III, Delhi." image={img(PHOTOS.room, 1100)} />
       <section className="section">
         <div className="container-x grid gap-12 lg:grid-cols-2">
@@ -78,7 +80,7 @@ export function About() {
 export function Treatments() {
   return (
     <>
-      <Seo title="Dental Treatments" description="Root canal treatment, extractions, GIC and laser fillings, scaling, dentures, crowns, bridges, braces and dental implants at Stay Smile Dental Care, Delhi." />
+      <Seo />
       <PageHero eyebrow="Treatments" title="Dental treatments we offer" text="Twelve treatments for children, adults and seniors. Your dentist will recommend what is right for you after an examination." image={img(PHOTOS.treating, 1100)}>
         <Link to="/appointment" className="btn-primary mt-8">
           <CalendarPlus className="h-4 w-4" /> Book an Appointment
@@ -105,7 +107,7 @@ export function TreatmentDetail() {
   const next = TREATMENTS[(index + 1) % TREATMENTS.length];
   return (
     <>
-      <Seo title={t.name} description={`${t.short} ${t.name} at Stay Smile Dental Care, Mayur Vihar Phase III, Delhi.`} />
+      <Seo />
       <PageHero eyebrow="Treatment" title={t.name} text={t.short} image={img(t.photo, 1100)}>
         <div className="mt-8 flex flex-wrap gap-3">
           <Link to={`/appointment?treatment=${encodeURIComponent(t.name)}`} className="btn-primary">
@@ -200,7 +202,7 @@ export function Doctor() {
   ].filter(([, v]) => v);
   return (
     <>
-      <Seo title={`${d.name} – Dentist`} description={`Meet ${d.name}, dentist at Stay Smile Dental Care in Mayur Vihar Phase III, Delhi. Book a consultation online.`} />
+      <Seo />
       <PageHero eyebrow="Doctor Profile" title={d.name} text="Your dentist at Stay Smile Dental Care, Mayur Vihar Phase III, Delhi." />
       <section className="section">
         <div className="container-x grid gap-12 lg:grid-cols-5">
@@ -254,7 +256,7 @@ export function Gallery() {
   const list = useMemo(() => (items || []).filter((g) => cat === 'all' || g.category === cat), [items, cat]);
   return (
     <>
-      <Seo title="Clinic Gallery" description="Photos of Stay Smile Dental Care: clinic interior, treatment rooms and dental equipment." />
+      <Seo />
       <PageHero eyebrow="Gallery" title="Inside Stay Smile Dental Care" text="A look at the clinic, treatment rooms and equipment." />
       <section className="section">
         <div className="container-x">
@@ -306,7 +308,7 @@ export function Gallery() {
 export function TestimonialsPage() {
   return (
     <>
-      <Seo title="Patient Testimonials" description="Patient reviews and Google rating for Stay Smile Dental Care, Mayur Vihar Phase III, Delhi." />
+      <Seo />
       <PageHero eyebrow="Testimonials" title="Patient experiences" text="We value every patient's feedback. Only verified reviews are shown here." />
       <Testimonials withHeading={false} />
       <BookingSection />
@@ -318,9 +320,14 @@ export function Contact() {
   const { settings } = useSettings();
   const c = settings.clinic;
   const wa = waHref(c.whatsapp, `Hello ${c.name}, I would like to make an enquiry.`);
-  const [form, setForm] = useState({ name: '', phone: '', email: '', subject: '', message: '', website: '' });
+  const EMPTY = { name: '', phone: '', email: '', subject: '', message: '', website: '' };
+  const [form, setForm] = useState(EMPTY);
   const [errors, setErrors] = useState({});
-  const [state, setState] = useState({ sending: false, done: '', error: '' });
+  const [state, setState] = useState({ sending: false, done: '', error: '', id: '' });
+  // One reference per message: a double click or a retry after a network error never creates a second enquiry.
+  const [ref, setRef] = useState(newClientRef);
+  const [startedAt] = useState(() => Date.now());
+  const sendingRef = useRef(false);
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
   async function submit(e) {
@@ -330,24 +337,31 @@ export function Contact() {
     const ph = checkIndianMobile(form.phone);
     if (!ph.ok) v.phone = ph.error;
     if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) v.email = 'Enter a valid email address';
-    if (form.message.trim().length < 5) v.message = 'Please enter a message';
+    if (form.subject.trim().length < 2) v.subject = 'Please enter a subject';
+    if (form.message.trim().length < 10) v.message = 'Please write at least a few words (10 characters or more)';
     setErrors(v);
     if (Object.keys(v).length) return;
-    setState({ sending: true, done: '', error: '' });
+    if (sendingRef.current) return;
+    sendingRef.current = true;
+    setState({ sending: true, done: '', error: '', id: '' });
     try {
-      const r = await api.post('/public/contact', { ...form, email: form.email || undefined });
-      setState({ sending: false, done: r.message, error: '' });
-      setForm({ name: '', phone: '', email: '', subject: '', message: '', website: '' });
+      const r = await api.post('/public/contact', { ...form, phone: ph.value || form.phone, email: form.email.trim() || undefined, client_ref: ref, started_at: startedAt });
+      setState({ sending: false, done: r.message, error: '', id: r.id || '' });
+      setForm(EMPTY);
+      setRef(newClientRef());
     } catch (err) {
+      // The typed message stays in the form so the patient does not have to fill it again.
       setErrors(err.fields || {});
-      setState({ sending: false, done: '', error: err.message });
+      setState({ sending: false, done: '', error: err.status === 0 ? err.message : `${err.message} Your message is still here, so you can try again.`, id: '' });
+    } finally {
+      sendingRef.current = false;
     }
   }
   const cls = (k) => `input ${errors[k] ? 'input-error' : ''}`;
 
   return (
     <>
-      <Seo title="Contact Us" description="Contact Stay Smile Dental Care, A-630 Hanuman Mandir Road, GD Colony, Mayur Vihar Phase III, Delhi 110096. Phone 080765 36165." />
+      <Seo />
       <PageHero eyebrow="Contact Us" title="We're here to help" text="Call, visit or send us a message. For appointments, you can also book online." />
       <section className="section">
         <div className="container-x grid gap-8 lg:grid-cols-3">
@@ -395,7 +409,7 @@ export function Contact() {
                 <CheckCircle2 className="h-6 w-6 shrink-0" />
                 <div>
                   <p className="font-semibold">{state.done}</p>
-                  <button type="button" className="mt-2 text-sm font-semibold underline" onClick={() => setState({ sending: false, done: '', error: '' })}>
+                  <button type="button" className="mt-2 text-sm font-semibold underline" onClick={() => setState({ sending: false, done: '', error: '', id: '' })}>
                     Send another message
                   </button>
                 </div>
@@ -403,23 +417,24 @@ export function Contact() {
             ) : (
               <div className="mt-6 grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="label" htmlFor="c-name">Your Name *</label>
-                  <input id="c-name" className={cls('name')} value={form.name} onChange={set('name')} autoComplete="name" />
+                  <label className="label" htmlFor="c-name">Patient Name *</label>
+                  <input id="c-name" className={cls('name')} value={form.name} onChange={set('name')} autoComplete="name" maxLength={100} aria-invalid={!!errors.name} />
                   {errors.name && <p className="field-error">{errors.name}</p>}
                 </div>
                 <div>
                   <label className="label" htmlFor="c-phone">Mobile Number *</label>
-                  <input id="c-phone" className={cls('phone')} value={form.phone} onChange={set('phone')} inputMode="tel" autoComplete="tel" />
+                  <input id="c-phone" className={cls('phone')} value={form.phone} onChange={set('phone')} inputMode="tel" autoComplete="tel" maxLength={16} aria-invalid={!!errors.phone} />
                   {errors.phone && <p className="field-error">{errors.phone}</p>}
                 </div>
                 <div>
-                  <label className="label" htmlFor="c-email">Email</label>
+                  <label className="label" htmlFor="c-email">Email Address <span className="font-normal text-ink-muted">(optional, for an email reply)</span></label>
                   <input id="c-email" type="email" className={cls('email')} value={form.email} onChange={set('email')} autoComplete="email" />
                   {errors.email && <p className="field-error">{errors.email}</p>}
                 </div>
                 <div>
-                  <label className="label" htmlFor="c-subject">Subject</label>
-                  <input id="c-subject" className="input" value={form.subject} onChange={set('subject')} />
+                  <label className="label" htmlFor="c-subject">Subject *</label>
+                  <input id="c-subject" className={cls('subject')} value={form.subject} onChange={set('subject')} maxLength={150} aria-invalid={!!errors.subject} />
+                  {errors.subject && <p className="field-error">{errors.subject}</p>}
                 </div>
                 <div className="sm:col-span-2">
                   <label className="label" htmlFor="c-msg">Message *</label>
@@ -451,7 +466,7 @@ export function Appointment() {
   const { settings } = useSettings();
   return (
     <>
-      <Seo title="Book an Appointment" description="Book a dental appointment online at Stay Smile Dental Care, Mayur Vihar Phase III, Delhi. Choose your treatment, date and time." />
+      <Seo />
       <section className="bg-gradient-to-br from-sky-50 via-white to-brand-50">
         <div className="container-x grid gap-10 py-14 sm:py-20 lg:grid-cols-5">
           <div className="lg:col-span-2">

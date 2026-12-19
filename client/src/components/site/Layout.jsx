@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { ArrowUp, CalendarPlus, Clock, MapPin, Menu, MessageCircle, Phone, ShieldCheck, UserCog, Users, X } from 'lucide-react';
 import { useSettings } from '../../context/SettingsContext.jsx';
@@ -272,7 +272,10 @@ export default function SiteLayout() {
       </a>
       <Navbar />
       <main id="main" className="flex-1">
-        <Outlet />
+        {/* Inner pages load as a separate chunk; header and footer stay in place while it arrives. */}
+        <Suspense fallback={<div className="min-h-[70vh]" aria-busy="true" />}>
+          <Outlet />
+        </Suspense>
       </main>
       <Footer />
       <FloatingButtons />

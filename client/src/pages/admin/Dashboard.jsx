@@ -102,7 +102,7 @@ export default function Dashboard() {
         <StatCard label="Outstanding Patient Balance" value={inr(f.outstanding_balance)} sub={`${f.patients_with_balance} patient${f.patients_with_balance === 1 ? '' : 's'} with a balance`} icon={Receipt} tone="red" onClick={() => navigate('/admin/outstanding')} />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 xl:grid-cols-3 [&>*]:min-w-0">
         <Card title="Today's appointments" actions={<ViewAll to="/admin/appointments?view=today" />} bodyClass="p-2">
           {l.today.length ? l.today.map((a) => <ApptRow key={a.id} a={a} onOpen={setActive} />) : <Empty icon={CalendarCheck} title="No appointments today" />}
         </Card>
@@ -177,10 +177,10 @@ export default function Dashboard() {
 
       <Card title="Recent transactions" actions={<ViewAll to="/admin/payments" />} bodyClass="p-2">
         {l.recentTransactions.length ? (
-          <div className="grid gap-x-6 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-x-6 md:grid-cols-2 [&>*]:min-w-0">
             {l.recentTransactions.map((t) => (
               <Link key={t.id} to={`/admin/patients/${t.patient_id}?tab=payments`} className="flex items-center gap-3 rounded-lg px-2 py-2.5 hover:bg-brand-50/60">
-                <span className="h-2.5 w-2.5 rounded-full" style={{ background: METHOD_COLORS[t.method] }} />
+                <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: METHOD_COLORS[t.method] }} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold">{t.patient_name}</span>
                   <span className="block truncate text-xs text-slate-500">{t.receipt_number} · {METHODS[t.method]} · {fmtDateTime(t.paid_at)}</span>

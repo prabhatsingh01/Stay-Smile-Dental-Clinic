@@ -18,6 +18,26 @@ const W = 595.28 - M * 2; // A4 width minus margins
 
 // The standard PDF fonts have no rupee glyph, so amounts are written as "Rs.".
 export const rs = (n) => `Rs. ${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const r2 = (n) => Math.round(Number(n || 0) * 100) / 100;
+const qty = (n) => String(Number(n ?? 1)).replace(/\.0+$/, '');
+/** Description cell of a treatment line; tooth number and any old per-line discount are folded in. */
+export const itemDescription = (it) =>
+  [it.tooth_number && `Tooth ${it.tooth_number}`, it.description, Number(it.discount) > 0 && `Line discount ${rs(it.discount)}`].filter(Boolean).join(' · ');
+/** Description cell of a medicine line. */
+export const medicineDescription = (m) => [m.instructions, m.dosage, m.frequency, m.duration].filter(Boolean).join(' · ');
+/** Section subtotals, grand subtotal and discount of an invoice (works for old and new invoices). */
+export function invoiceTotals(inv) {
+  const lineDiscounts = r2((inv.items || []).reduce((x, i) => x + Number(i.discount || 0), 0));
+  const treatment = r2(inv.subtotal);
+  const expenses = r2(inv.expense_total);
+  const medicines = r2(inv.medicine_total);
+  const additional = r2(inv.additional_charges);
+  const grand = r2(treatment + expenses + medicines + additional - lineDiscounts);
+  const discount = r2(Number(inv.discount_total || 0) - lineDiscounts);
+  const v = Number(inv.discount_value || 0);
+  const discountLabel = inv.discount_type === 'percent' ? `Discount (${v}%)` : inv.discount_type === 'fixed' ? 'Discount (fixed amount)' : 'Discount';
+  return { treatment, expenses, medicines, additional, lineDiscounts, grand, discount, discountLabel };
+}
 const METHOD = { cash: 'Cash', upi: 'UPI', debit_card: 'Debit Card', credit_card: 'Credit Card', online: 'Online', bank_transfer: 'Bank Transfer', other: 'Other' };
 export const methodLabel = (m) => METHOD[m] || m;
 const dt = (d) => (d instanceof Date ? d : new Date(d));
@@ -119,12 +139,21 @@ function totals(doc, lines) {
   doc.moveDown(0.5);
   for (const [label, value, strong] of lines) {
     const y = doc.y;
-    if (strong) doc.rect(x, y - 3, w, 18).fill(SKY);
-    doc.fillColor(strong ? TEAL : INK).font(strong ? 'Helvetica-Bold' : 'Helvetica').fontSize(strong ? 10 : 9);
+    if (strong === true) doc.rect(x, y - 3, w, 18).fill(SKY);
+    if (strong === 'soft') doc.moveTo(x, y - 4).lineTo(x + w, y - 4).lineWidth(0.6).strokeColor(LINE).stroke();
+    doc.fillColor(strong === true ? TEAL : INK).font(strong ? 'Helvetica-Bold' : 'Helvetica').fontSize(strong === true ? 10 : 9);
     doc.text(label, x + 6, y, { width: w / 2 });
     doc.text(value, x + w / 2, y, { width: w / 2 - 6, align: 'right' });
     doc.y = y + 17;
   }
+  doc.x = M;
+}
+
+function sectionSubtotal(doc, label, value) {
+  ensureSpace(doc, 20);
+  const y = doc.y + 2;
+  doc.fillColor(INK).font('Helvetica-Bold').fontSize(8.5).text(`${label}: ${rs(value)}`, M, y, { width: W - 4, align: 'right' });
+  doc.y = y + 14;
   doc.x = M;
 }
 
@@ -143,13 +172,24 @@ function footer(doc, note) {
   }
 }
 
-function signature(doc, clinic) {
-  ensureSpace(doc, 70);
-  doc.moveDown(2.5);
-  const y = doc.y;
-  doc.moveTo(M + W - 170, y).lineTo(M + W, y).lineWidth(0.8).strokeColor(INK).stroke();
-  doc.fillColor(INK).font('Helvetica-Bold').fontSize(9).text(clinic.doctor, M + W - 170, y + 5, { width: 170, align: 'center' });
-  doc.fillColor(MUTED).font('Helvetica').fontSize(8).text('Doctor’s signature', M + W - 170, y + 17, { width: 170, align: 'center' });
+// Doctor's signature: a short blank space for the handwritten signature, a line, then the doctor's name.
+// Nothing is drawn in the space (no digital signature image). The block is never split: if it does not fit above
+// the footer, it moves to the next page as a whole.
+export const SIGNATURE_BLOCK = { height: 84, signSpace: 34, width: 190 };
+
+function signature(doc, clinic, doctorName) {
+  const { height, signSpace, width } = SIGNATURE_BLOCK;
+  ensureSpace(doc, height + 16);
+  doc.moveDown(0.8);
+  const x = M + W - width;
+  const top = doc.y;
+  const lineY = top + signSpace;
+  doc.moveTo(x, lineY).lineTo(x + width, lineY).lineWidth(0.8).strokeColor(INK).stroke();
+  doc.fillColor(MUTED).font('Helvetica').fontSize(7.5).text('Doctor’s signature', x, lineY + 5, { width, align: 'center' });
+  doc.fillColor(INK).font('Helvetica-Bold').fontSize(10).text(doctorName || clinic.doctor, x, lineY + 18, { width, align: 'center' });
+  doc.fillColor(MUTED).font('Helvetica').fontSize(7.5).text(clinic.name, x, lineY + 32, { width, align: 'center' });
+  doc.y = top + height;
+  doc.x = M;
 }
 
 /** Renders any of the PDF builders below into a Buffer (used for email attachments). */
@@ -184,62 +224,36 @@ export async function invoicePdf(res, inv, download) {
     ],
     4,
   );
-  if (inv.items?.length) {
-    section(doc, 'Treatment charges');
-    table(
-      doc,
-      [
-        { label: '#', width: 0.05 },
-        { label: 'Treatment', width: 0.33 },
-        { label: 'Tooth', width: 0.08 },
-        { label: 'Date', width: 0.12 },
-        { label: 'Qty', width: 0.06, align: 'right' },
-        { label: 'Rate', width: 0.12, align: 'right' },
-        { label: 'Discount', width: 0.11, align: 'right' },
-        { label: 'Amount', width: 0.13, align: 'right' },
-      ],
-      inv.items.map((it, i) => [i + 1, it.description ? `${it.treatment_name}\n${it.description}` : it.treatment_name, it.tooth_number || '-', formatDate(it.treatment_date) || '-', it.quantity, rs(it.rate), rs(it.discount), rs(it.amount)]),
-    );
-  }
-  if (inv.expenses?.length) {
-    section(doc, 'Other / additional expenses (laboratory and other charges)');
-    table(
-      doc,
-      [
-        { label: 'Expense', width: 0.27 },
-        { label: 'Description', width: 0.28 },
-        { label: 'Date', width: 0.12 },
-        { label: 'Qty', width: 0.07, align: 'right' },
-        { label: 'Unit price', width: 0.13, align: 'right' },
-        { label: 'Total', width: 0.13, align: 'right' },
-      ],
-      inv.expenses.map((e) => [e.expense_name, e.description || '-', formatDate(e.expense_date) || '-', e.quantity, rs(e.unit_price), rs(e.amount)]),
-    );
-  }
-  if (inv.medications?.length) {
-    section(doc, 'Medicines');
-    table(
-      doc,
-      [
-        { label: 'Medicine', width: 0.27 },
-        { label: 'Duration', width: 0.16 },
-        { label: 'Date', width: 0.13 },
-        { label: 'Qty', width: 0.1, align: 'right' },
-        { label: 'Unit price', width: 0.17, align: 'right' },
-        { label: 'Total', width: 0.17, align: 'right' },
-      ],
-      inv.medications.map((m) => [[m.medicine_name, [m.dosage, m.frequency].filter(Boolean).join(' · ')].filter(Boolean).join('\n'), m.duration || '-', formatDate(m.medication_date), m.quantity, rs(m.unit_price), rs(m.amount)]),
-    );
-  }
+  // Three sections with the same five columns: name | Description | Quantity | Rate/Unit | Total, each with its subtotal.
+  const cols = (first) => [
+    { label: first, width: 0.27 },
+    { label: 'Description', width: 0.33 },
+    { label: 'Quantity', width: 0.1, align: 'right' },
+    { label: 'Rate/Unit', width: 0.15, align: 'right' },
+    { label: 'Total', width: 0.15, align: 'right' },
+  ];
+  const t = invoiceTotals(inv);
+  section(doc, 'Treatment');
+  table(doc, cols('Treatment'), (inv.items || []).map((it) => [it.treatment_name, itemDescription(it) || '-', qty(it.quantity), rs(it.rate), rs(it.amount)]), { emptyText: 'No treatment charges.' });
+  sectionSubtotal(doc, 'Treatment subtotal', t.treatment);
+  section(doc, 'Other Expenses');
+  table(doc, cols('Expense'), (inv.expenses || []).map((e) => [e.expense_name, e.description || '-', qty(e.quantity), rs(e.unit_price), rs(e.amount)]), { emptyText: 'No other expenses.' });
+  sectionSubtotal(doc, 'Other expenses subtotal', t.expenses);
+  section(doc, 'Other Medicines');
+  table(doc, cols('Medicines'), (inv.medications || []).map((m) => [m.medicine_name, medicineDescription(m) || '-', qty(m.quantity ?? 1), rs(m.unit_price), rs(m.amount)]), { emptyText: 'No medicines.' });
+  sectionSubtotal(doc, 'Other medicines subtotal', t.medicines);
+
   const paid = Number(inv.amount_paid || 0);
   const balance = Math.max(0, inv.total - paid);
   totals(doc, [
-    ['Treatment charges', rs(inv.subtotal)],
-    ['Other / lab expenses', rs(inv.expense_total)],
-    ['Medication charges', rs(inv.medicine_total)],
-    ['Discounts', `- ${rs(inv.discount_total)}`],
-    ['Additional charges', rs(inv.additional_charges)],
-    ['Total invoice amount', rs(inv.total), true],
+    ['Treatment subtotal', rs(t.treatment)],
+    ['Other expenses subtotal', rs(t.expenses)],
+    ['Other medicines subtotal', rs(t.medicines)],
+    ...(t.additional ? [['Additional charges', rs(t.additional)]] : []),
+    ...(t.lineDiscounts ? [['Line discounts', `- ${rs(t.lineDiscounts)}`]] : []),
+    ['Subtotal', rs(t.grand), 'soft'],
+    [t.discountLabel, `- ${rs(t.discount)}`],
+    ['Final payable amount', rs(inv.total), true],
     ['Amount received', rs(paid)],
     ['Outstanding balance', rs(balance), true],
   ]);
@@ -257,11 +271,12 @@ export async function invoicePdf(res, inv, download) {
       inv.payments.map((p) => [p.receipt_number, istDateTime(p.paid_at), methodLabel(p.method), p.status, rs(p.amount)]),
     );
   }
+  // The doctor's signature comes right after the payments received details (or the totals when there are none).
+  signature(doc, clinic, inv.dentist_name);
   if (inv.notes) {
     section(doc, 'Notes');
     doc.fillColor(INK).font('Helvetica').fontSize(9).text(inv.notes, { width: W });
   }
-  signature(doc, clinic);
   footer(doc, `${clinic.name} · ${[clinic.phoneDisplay, clinic.phone2Display].filter(Boolean).join(' / ')} · This is a computer-generated invoice.`);
   doc.end();
 }

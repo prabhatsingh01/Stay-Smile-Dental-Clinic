@@ -54,7 +54,8 @@ export const telHref = (phone) => `tel:${String(phone || '').replace(/[^\d+]/g, 
 export const waHref = (number, text = '') => {
   const d = String(number || '').replace(/\D/g, '');
   if (!d) return null;
-  const full = d.length === 10 ? `91${d}` : d;
+  // 10 digits, or 11 with a leading 0 (09555405839): Indian numbers get the 91 country code that wa.me needs.
+  const full = d.length === 10 ? `91${d}` : d.length === 11 && d.startsWith('0') ? `91${d.slice(1)}` : d;
   return `https://wa.me/${full}${text ? `?text=${encodeURIComponent(text)}` : ''}`;
 };
 export const mapEmbed = (q) => `https://www.google.com/maps?q=${encodeURIComponent(q)}&output=embed`;

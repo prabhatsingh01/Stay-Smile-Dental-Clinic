@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell, BarChart3, CalendarDays, CalendarClock, ChevronDown, ClipboardList, CreditCard, FileSpreadsheet, FileText, Globe, KeyRound, LayoutDashboard, LogOut,
-  Menu, PanelLeftClose, PanelLeftOpen, Repeat, Settings, Stethoscope, UserPlus, Users, Wallet, X,
+  Menu, MessageSquareText, PanelLeftClose, PanelLeftOpen, Repeat, Settings, Stethoscope, UserPlus, Users, Wallet, X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useApi } from '../../lib/hooks.js';
@@ -39,11 +39,13 @@ const MENU = [
   { to: '/admin/payments', label: 'Payments & Analytics', icon: CreditCard },
   { to: '/admin/outstanding', label: 'Outstanding Payments', icon: Wallet },
   { to: '/admin/reports', label: 'Reports & Export', icon: FileSpreadsheet },
+  { to: '/admin/enquiries', label: 'Contact Enquiries', icon: MessageSquareText, badge: 'enquiries' },
   { to: '/admin/notifications', label: 'Notifications', icon: Bell },
   { to: '/admin/settings', label: 'Backup & Settings', icon: Settings },
 ];
 
-function SideLink({ item, collapsed, onNavigate }) {
+function SideLink({ item, collapsed, onNavigate, badges = {} }) {
+  const badge = item.badge ? badges[item.badge] || 0 : 0;
   const { pathname, search } = useLocation();
   const [open, setOpen] = useState(() => item.children && pathname.startsWith(item.base));
   const I = item.icon;
@@ -51,8 +53,12 @@ function SideLink({ item, collapsed, onNavigate }) {
   if (!item.children) {
     return (
       <NavLink to={item.to} end={item.end} onClick={onNavigate} title={collapsed ? item.label : undefined} className={({ isActive }) => `${base} ${isActive ? 'bg-brand-700 text-white shadow-sm' : 'text-ink-soft hover:bg-brand-50 hover:text-brand-700'}`}>
-        <I className="h-[18px] w-[18px] shrink-0" />
-        {!collapsed && <span className="truncate">{item.label}</span>}
+        <span className="relative shrink-0">
+          <I className="h-[18px] w-[18px]" />
+          {collapsed && badge > 0 && <span className="absolute -right-1.5 -top-1.5 h-2.5 w-2.5 rounded-full bg-danger ring-2 ring-white" />}
+        </span>
+        {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
+        {!collapsed && badge > 0 && <span className="rounded-full bg-danger px-1.5 py-0.5 text-[10px] font-bold leading-none text-white" aria-label={`${badge} new`}>{badge > 99 ? '99+' : badge}</span>}
       </NavLink>
     );
   }
@@ -85,14 +91,42 @@ function SideLink({ item, collapsed, onNavigate }) {
   );
 }
 
+/**
+ * "View website" from the dashboard: signs this user out first (the server ends the session and clears the cookie),
+ * then opens the public website. Coming back to the dashboard needs a fresh sign-in.
+ * Only this deliberate click logs out; switching browser tabs or windows never does.
+ */
+function WebsiteLink({ className, children, title }) {
+  const { logout } = useAuth();
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const go = async (e) => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    // Leave the dashboard first: once the user is cleared, the route guard would
+    // otherwise redirect to the login page before this navigation runs.
+    navigate('/', { replace: true });
+    await logout('website');
+  };
+  return (
+    <a href="/" onClick={go} className={className} title={title} aria-busy={busy}>
+      {children}
+    </a>
+  );
+}
+
 function Sidebar({ collapsed, mobileOpen, onClose }) {
   const { isAdmin } = useAuth();
   // Staff see payments and collections, not clinic-wide analytics (the API enforces this too).
   const menu = MENU.map((m) => (m.to === '/admin/payments' && !isAdmin ? { ...m, label: 'Payments & Collections' } : m));
+  // New (unanswered) Contact Us enquiries, refreshed every minute.
+  const { data: enq } = useApi('/enquiries/summary', { interval: 60000 });
+  const badges = { enquiries: enq?.new || 0 };
   const nav = (
     <nav className="scrollbar-thin flex-1 space-y-1 overflow-y-auto px-3 py-4" aria-label="Admin">
       {menu.map((m) => (
-        <SideLink key={m.label} item={m} collapsed={collapsed && !mobileOpen} onNavigate={onClose} />
+        <SideLink key={m.label} item={m} collapsed={collapsed && !mobileOpen} onNavigate={onClose} badges={badges} />
       ))}
     </nav>
   );
@@ -103,9 +137,9 @@ function Sidebar({ collapsed, mobileOpen, onClose }) {
           <Logo compact={collapsed} />
         </Link>
         {nav}
-        <Link to="/" className="m-3 flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-ink-muted hover:bg-brand-50 hover:text-brand-700">
-          <Globe className="h-4 w-4" /> {!collapsed && 'View website'}
-        </Link>
+        <WebsiteLink title="Sign out and open the website" className="m-3 flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-ink-muted hover:bg-brand-50 hover:text-brand-700">
+          <Globe className="h-4 w-4" /> {!collapsed && 'View website (signs out)'}
+        </WebsiteLink>
       </aside>
       <div className={`fixed inset-0 z-50 lg:hidden ${mobileOpen ? '' : 'pointer-events-none'}`}>
         <div className={`absolute inset-0 bg-ink/40 transition-opacity ${mobileOpen ? 'opacity-100' : 'opacity-0'}`} onClick={onClose} />
@@ -117,6 +151,9 @@ function Sidebar({ collapsed, mobileOpen, onClose }) {
             </button>
           </div>
           {nav}
+          <WebsiteLink title="Sign out and open the website" className="m-3 flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold text-ink-muted hover:bg-brand-50 hover:text-brand-700">
+            <Globe className="h-4 w-4" /> View website (signs out)
+          </WebsiteLink>
         </aside>
       </div>
     </>
@@ -150,6 +187,7 @@ function NotificationBell() {
     setOpen(false);
     if (n.appointment_id) navigate(`/admin/appointments?view=all&focus=${n.appointment_id}`);
     else if (n.patient_id) navigate(`/admin/patients/${n.patient_id}`);
+    else if (n.type === 'contact_message') navigate('/admin/enquiries');
     else navigate('/admin/notifications');
   };
   return (
@@ -276,10 +314,10 @@ export default function AdminLayout() {
                   <button type="button" onClick={() => { setMenu(false); setPwd(true); }} className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm hover:bg-slate-50">
                     <KeyRound className="h-4 w-4" /> Change password
                   </button>
-                  <Link to="/" className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm hover:bg-slate-50">
-                    <Globe className="h-4 w-4" /> View website
-                  </Link>
-                  <button type="button" onClick={async () => { await logout(); navigate('/'); }} className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-rose-600 hover:bg-rose-50">
+                  <WebsiteLink title="Sign out and open the website" className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm hover:bg-slate-50">
+                    <Globe className="h-4 w-4" /> View website <span className="text-[11px] text-slate-400">(signs out)</span>
+                  </WebsiteLink>
+                  <button type="button" onClick={async () => { await logout('logout'); navigate(user.role === 'admin' ? '/admin/login' : '/staff/login', { replace: true }); }} className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-rose-600 hover:bg-rose-50">
                     <LogOut className="h-4 w-4" /> Sign out
                   </button>
                 </div>

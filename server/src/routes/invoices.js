@@ -16,7 +16,11 @@ import { recordPayment } from './payments.js';
 const r = Router();
 const round = (n) => Math.round(n * 100) / 100;
 
-/** A treatment line. With treatment_id it bills a treatment from the patient's history (name, tooth, date and cost come from that record). */
+/**
+ * A treatment line: Treatment | Description | Quantity | Rate/Unit | Total.
+ * With treatment_id it bills a treatment from the patient's history (name, tooth, date and cost come from that record).
+ * tooth_number, treatment_date and the per-line discount are kept for older invoices; new bills use the invoice-level discount.
+ */
 const itemSchema = z.object({
   treatment_id: z.coerce.number().int().positive().optional().nullable(),
   treatment_name: str(150).min(1, 'Enter the treatment name'),
@@ -54,6 +58,9 @@ const invoiceSchema = z.object({
   items: z.array(itemSchema).max(100).default([]),
   expenses: z.array(expenseSchema).max(50).default([]),
   medications: z.array(billedMedicineSchema).max(50).default([]),
+  // Invoice-level discount on the grand subtotal: a fixed amount or a percentage. Checked and worked out on the server.
+  discount_type: z.preprocess((v) => (v === '' || v == null ? null : v), z.enum(['fixed', 'percent']).nullable().optional()),
+  discount_value: z.preprocess((v) => (v === '' || v == null ? 0 : v), z.coerce.number({ message: 'Enter a valid discount' }).min(0, 'Discount cannot be negative').max(10_000_000)).default(0),
   apply_advance: z.boolean().optional(),
   // A random token the form generates once; a repeated submit returns the invoice already created.
   client_ref: z.preprocess((v) => (v === '' ? undefined : v), z.string().trim().max(64).optional()),
@@ -102,11 +109,39 @@ async function compute(q, b, patientId, invoiceId = null) {
   const expenses = b.expenses.map((e) => ({ ...e, amount: round(e.quantity * e.unit_price) }));
   const medications = b.medications.map((m) => ({ ...m, quantity: m.quantity ?? 1, amount: round((m.quantity ?? 1) * m.unit_price) }));
   const subtotal = round(items.reduce((s, i) => s + i.gross, 0));
-  const discount_total = round(items.reduce((s, i) => s + i.discount, 0));
+  const lineDiscounts = round(items.reduce((s, i) => s + i.discount, 0));
   const expense_total = round(expenses.reduce((s, e) => s + e.amount, 0));
   const medicine_total = round(medications.reduce((s, m) => s + m.amount, 0));
-  const total = round(subtotal - discount_total + expense_total + medicine_total + b.additional_charges);
-  return { items, expenses, medications, subtotal, discount_total, expense_total, medicine_total, total };
+  const totals = applyDiscount({ subtotal, expense_total, medicine_total, additional_charges: b.additional_charges, lineDiscounts }, b.discount_type, b.discount_value);
+  return { items, expenses, medications, subtotal, expense_total, medicine_total, ...totals };
+}
+
+/**
+ * Grand subtotal = treatment + other expenses + other medicines (+ additional charges and minus per-line discounts, both only
+ * on older invoices). The discount is a fixed amount or a percentage of the grand subtotal, never more than it.
+ * Final payable = grand subtotal - discount. discount_total stores every discount on the invoice.
+ */
+export function applyDiscount({ subtotal, expense_total, medicine_total, additional_charges = 0, lineDiscounts = 0 }, type, value) {
+  const grand = round(subtotal + expense_total + medicine_total + Number(additional_charges || 0) - lineDiscounts);
+  const v = Number(value || 0);
+  if (!Number.isFinite(v) || v < 0) throw httpError(400, 'The discount cannot be negative.', { fields: { discount_value: 'Cannot be negative' } });
+  let discount = 0;
+  if (type === 'percent') {
+    if (v > 100) throw httpError(400, 'A percentage discount must be between 0 and 100.', { fields: { discount_value: 'Between 0 and 100' } });
+    discount = round((grand * v) / 100);
+  } else if (type === 'fixed') {
+    if (v > grand + 0.001) throw httpError(400, `The discount (${rs(v)}) cannot be more than the subtotal (${rs(grand)}).`, { fields: { discount_value: 'More than the subtotal' } });
+    discount = round(v);
+  }
+  const hasDiscount = (type === 'fixed' || type === 'percent') && discount > 0;
+  return {
+    grand_subtotal: grand,
+    discount_amount: discount,
+    discount_type: hasDiscount ? type : null,
+    discount_value: hasDiscount ? round(v) : 0,
+    discount_total: round(lineDiscounts + discount),
+    total: round(grand - discount),
+  };
 }
 
 export async function loadInvoice(id) {
@@ -123,7 +158,21 @@ export async function loadInvoice(id) {
     db.many('SELECT e.*, u.name AS sent_by_name FROM invoice_emails e LEFT JOIN users u ON u.id = e.sent_by WHERE e.invoice_id = $1 ORDER BY e.id DESC', [id]),
     db.one('SELECT email FROM patients WHERE id = $1', [inv.patient_id]),
   ]);
-  return { ...inv, patient_email: patient?.email || null, balance: round(inv.total - inv.amount_paid), items, expenses, medications, payments, emails };
+  const lineDiscounts = round(items.reduce((s, i) => s + Number(i.discount || 0), 0));
+  const grand_subtotal = round(inv.subtotal + inv.expense_total + inv.medicine_total + inv.additional_charges - lineDiscounts);
+  return {
+    ...inv,
+    patient_email: patient?.email || null,
+    balance: round(inv.total - inv.amount_paid),
+    line_discounts: lineDiscounts,
+    grand_subtotal,
+    discount_amount: round(inv.discount_total - lineDiscounts),
+    items,
+    expenses,
+    medications,
+    payments,
+    emails,
+  };
 }
 
 async function writeChildren(q, invoiceId, patientId, c, invoiceDate) {
@@ -147,7 +196,7 @@ async function writeChildren(q, invoiceId, patientId, c, invoiceDate) {
   }
 }
 
-const summaryOf = (c) => ({ treatment: c.subtotal, discount: c.discount_total, expenses: c.expense_total, medicines: c.medicine_total, total: c.total });
+const summaryOf = (c) => ({ treatment: c.subtotal, expenses: c.expense_total, medicines: c.medicine_total, subtotal: c.grand_subtotal, discount: c.discount_total, discount_type: c.discount_type, discount_value: c.discount_value, total: c.total });
 
 r.get('/', async (req, res) => {
   const { limit, offset, page } = pageQuery(req.query);
@@ -200,9 +249,9 @@ r.post('/', validate(invoiceSchema), async (req, res) => {
     const c = await compute(q, b, patient.id);
     const number = await nextId(q, 'invoice');
     const { rows } = await q.query(
-      `INSERT INTO invoices (invoice_number, patient_id, invoice_date, dentist_name, treatment_date, due_date, subtotal, discount_total, additional_charges, expense_total, medicine_total, total, notes, created_by, client_ref)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
-      [number, patient.id, invoiceDate, b.dentist_name, b.treatment_date, b.due_date, c.subtotal, c.discount_total, b.additional_charges, c.expense_total, c.medicine_total, c.total, b.notes, req.user.id, b.client_ref || null],
+      `INSERT INTO invoices (invoice_number, patient_id, invoice_date, dentist_name, treatment_date, due_date, subtotal, discount_total, additional_charges, expense_total, medicine_total, total, notes, created_by, client_ref, discount_type, discount_value)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
+      [number, patient.id, invoiceDate, b.dentist_name, b.treatment_date, b.due_date, c.subtotal, c.discount_total, b.additional_charges, c.expense_total, c.medicine_total, c.total, b.notes, req.user.id, b.client_ref || null, c.discount_type, c.discount_value],
     );
     const invoiceId = rows[0].id;
     await writeChildren(q, invoiceId, patient.id, c, invoiceDate);
@@ -246,8 +295,8 @@ r.put('/:id', validate(invoiceSchema.omit({ payment: true, apply_advance: true, 
     if (c.total + 0.001 < current.amount_paid) throw httpError(400, `The new total (${rs(c.total)}) is less than the ${rs(current.amount_paid)} already paid. Reverse a payment first.`);
     await q.query(
       `UPDATE invoices SET patient_id = $1, invoice_date = $2, dentist_name = $3, treatment_date = $4, due_date = $5, subtotal = $6, discount_total = $7,
-         additional_charges = $8, expense_total = $9, medicine_total = $10, total = $11, notes = $12 WHERE id = $13`,
-      [patient.id, invoiceDate, b.dentist_name, b.treatment_date, b.due_date, c.subtotal, c.discount_total, b.additional_charges, c.expense_total, c.medicine_total, c.total, b.notes, id],
+         additional_charges = $8, expense_total = $9, medicine_total = $10, total = $11, notes = $12, discount_type = $14, discount_value = $15 WHERE id = $13`,
+      [patient.id, invoiceDate, b.dentist_name, b.treatment_date, b.due_date, c.subtotal, c.discount_total, b.additional_charges, c.expense_total, c.medicine_total, c.total, b.notes, id, c.discount_type, c.discount_value],
     );
     await q.query('DELETE FROM invoice_expenses WHERE invoice_id = $1', [id]);
     await q.query('DELETE FROM medications WHERE invoice_id = $1', [id]);
@@ -255,12 +304,39 @@ r.put('/:id', validate(invoiceSchema.omit({ payment: true, apply_advance: true, 
     await refreshInvoiceStatus(q, id);
     await audit(q, req.user.id, 'update', 'invoice', id, {
       invoice_number: current.invoice_number,
-      before: { treatment: current.subtotal, discount: current.discount_total, expenses: current.expense_total, medicines: current.medicine_total, additional: current.additional_charges, total: current.total },
+      before: { treatment: current.subtotal, discount: current.discount_total, discount_type: current.discount_type, discount_value: current.discount_value, expenses: current.expense_total, medicines: current.medicine_total, additional: current.additional_charges, total: current.total },
       after: { ...summaryOf(c), additional: b.additional_charges },
     });
   });
   res.json(await loadInvoice(id));
 });
+
+/** Applies, changes or removes the discount on an existing bill (admin and staff). The total is recalculated on the server. */
+r.patch(
+  '/:id/discount',
+  validate(invoiceSchema.pick({ discount_type: true, discount_value: true })),
+  async (req, res) => {
+    const id = Number(req.params.id);
+    const current = await loadInvoice(id);
+    if (current.status === 'cancelled') throw httpError(400, 'A cancelled invoice cannot be changed.');
+    const t = applyDiscount(
+      { subtotal: current.subtotal, expense_total: current.expense_total, medicine_total: current.medicine_total, additional_charges: current.additional_charges, lineDiscounts: current.line_discounts },
+      req.body.discount_type,
+      req.body.discount_value,
+    );
+    if (t.total + 0.001 < current.amount_paid) throw httpError(400, `With this discount the total (${rs(t.total)}) would be less than the ${rs(current.amount_paid)} already paid. Reverse a payment first.`, { fields: { discount_value: 'Too large for the amount already paid' } });
+    await db.tx(async (q) => {
+      await q.query('UPDATE invoices SET discount_type = $2, discount_value = $3, discount_total = $4, total = $5 WHERE id = $1', [id, t.discount_type, t.discount_value, t.discount_total, t.total]);
+      await refreshInvoiceStatus(q, id);
+      await audit(q, req.user.id, 'discount', 'invoice', id, {
+        invoice_number: current.invoice_number,
+        before: { discount_type: current.discount_type, discount_value: current.discount_value, discount: current.discount_amount, total: current.total },
+        after: { discount_type: t.discount_type, discount_value: t.discount_value, discount: t.discount_amount, total: t.total },
+      });
+    });
+    res.json(await loadInvoice(id));
+  },
+);
 
 r.post('/:id/cancel', requireRole('admin'), validate(z.object({ reason: str(300).min(3, 'Give a reason') })), async (req, res) => {
   const inv = await loadInvoice(Number(req.params.id));
@@ -313,7 +389,7 @@ r.post('/:id/email', async (req, res) => {
   </div>`;
   let result;
   try {
-    result = await sendEmail({ to: inv.patient_email, subject, text, html, attachments: [{ filename: `${inv.invoice_number}.pdf`, content: pdf, contentType: 'application/pdf' }] });
+    result = await sendEmail({ to: inv.patient_email, replyTo: clinic.adminEmail || undefined, subject, text, html, attachments: [{ filename: `${inv.invoice_number}.pdf`, content: pdf, contentType: 'application/pdf' }] });
   } catch (err) {
     await db.query('INSERT INTO invoice_emails (invoice_id, to_email, status, error, sent_by) VALUES ($1,$2,$3,$4,$5)', [inv.id, inv.patient_email, 'failed', err.message.slice(0, 500), req.user.id]);
     await audit(null, req.user.id, 'email_failed', 'invoice', inv.id, { to: inv.patient_email, error: err.message.slice(0, 200) });

@@ -3,10 +3,11 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Loader2, LockKeyhole, ShieldCheck, Users } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Logo } from '../../components/site/ui.jsx';
+import { PasswordInput } from '../../components/admin/ui.jsx';
 
 export default function Login({ portal = 'admin' }) {
   const { user, login } = useAuth();
-  const [form, setForm] = useState({ email: '', password: '' });
+  const [form, setForm] = useState({ email: '', password: '', remember: false });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
@@ -21,7 +22,7 @@ export default function Login({ portal = 'admin' }) {
     setBusy(true);
     setError('');
     try {
-      await login(form.email.trim(), form.password, portal);
+      await login(form.email.trim(), form.password, portal, form.remember);
       navigate(location.state?.from || '/admin', { replace: true });
     } catch (err) {
       setError(err.message);
@@ -50,28 +51,36 @@ export default function Login({ portal = 'admin' }) {
         </div>
         <p className="relative text-xs text-brand-200/70">Authorised clinic staff only.</p>
       </div>
-      <div className="flex items-center justify-center bg-page p-6">
+      <div className="flex items-center justify-center bg-page p-4 sm:p-6">
         <div className="w-full max-w-md">
           <Link to="/" className="mb-8 inline-flex items-center gap-2 text-sm font-semibold text-slate-500 hover:text-brand-700">
             <ArrowLeft className="h-4 w-4" /> Back to website
           </Link>
-          <form onSubmit={submit} className="admin-card p-8" noValidate>
+          <form onSubmit={submit} className="admin-card p-6 sm:p-8" noValidate>
             <span className="grid h-12 w-12 place-items-center rounded-2xl bg-brand-50 text-brand-700">{isAdmin ? <LockKeyhole className="h-6 w-6" /> : <Users className="h-6 w-6" />}</span>
             <h2 className="mt-5 text-2xl font-extrabold">{isAdmin ? 'Admin sign in' : 'User-Staff sign in'}</h2>
             <p className="mt-1 text-sm text-slate-500">{isAdmin ? 'For clinic administrators.' : 'For reception and clinic staff.'}</p>
             <div className="mt-6 space-y-4">
               <div>
                 <label className="label" htmlFor="l-email">Email</label>
-                <input id="l-email" type="email" className="input" autoComplete="username" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+                <input id="l-email" type="email" className="input" autoComplete="username" inputMode="email" autoCapitalize="none" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
               </div>
               <div>
                 <div className="flex items-center justify-between">
                   <label className="label" htmlFor="l-pass">Password</label>
-                  {isAdmin && <Link to="/admin/forgot-password" className="mb-1.5 text-xs font-semibold text-brand-700 hover:underline">Forgot password?</Link>}
                 </div>
-                <input id="l-pass" type="password" className="input" autoComplete="current-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+                <PasswordInput id="l-pass" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
               </div>
-              {!isAdmin && <p className="text-xs text-slate-500">Forgot your password? Ask the clinic administrator to reset it.</p>}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="flex cursor-pointer items-center gap-2 text-sm text-ink-soft" htmlFor="l-remember">
+                  <input id="l-remember" type="checkbox" className="h-4 w-4 rounded accent-brand-700" checked={form.remember} onChange={(e) => setForm({ ...form, remember: e.target.checked })} />
+                  Remember me
+                </label>
+                <Link to={isAdmin ? '/admin/forgot-password' : '/staff/forgot-password'} className="text-sm font-semibold text-brand-700 hover:underline">
+                  Forgot Password?
+                </Link>
+              </div>
+              <p className="-mt-2 text-xs text-slate-500">{form.remember ? 'You will stay signed in on this device for up to 30 days. Use only on a private device.' : 'You will be signed out when the browser closes or after 12 hours.'}</p>
               {error && <p className="rounded-lg bg-danger-light px-3 py-2 text-sm text-danger" role="alert">{error}</p>}
               <button className="btn-primary w-full" disabled={busy}>
                 {busy && <Loader2 className="h-4 w-4 animate-spin" />} Sign in

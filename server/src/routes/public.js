@@ -8,7 +8,9 @@ import { availability, validateSlot } from '../services/hours.js';
 import { notify } from '../services/notifications.js';
 import { sendAppointmentSms } from '../services/sms.js';
 import { formatDate, formatTime12 } from '../services/time.js';
+import { getPublicRating } from '../services/googleRating.js';
 import { str, optStr, date, time, mobile, optEmail } from './schemas.js';
+import { contactSchema, submitEnquiry } from './enquiries.js';
 
 const r = Router();
 const formLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 15, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many requests from this device. Please call the clinic instead.' } });
@@ -16,6 +18,12 @@ const formLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 15, standardHea
 r.get('/settings', async (_req, res) => {
   res.set('Cache-Control', 'public, max-age=60');
   res.json(await getAllSettings({ publicOnly: true }));
+});
+
+// Live Google rating and review count (cached on the server; the Google API key never reaches the browser).
+r.get('/rating', async (_req, res) => {
+  res.set('Cache-Control', 'public, max-age=600');
+  res.json(await getPublicRating());
 });
 
 r.get('/availability', validate(z.object({ date, doctor: str(100).optional() }), 'query'), async (req, res) => {
@@ -71,17 +79,10 @@ r.post('/appointments', formLimiter, validate(bookingSchema), async (req, res) =
   });
 });
 
-r.post(
-  '/contact',
-  formLimiter,
-  validate(z.object({ name: str(100).min(2, 'Please enter your name'), phone: mobile, email: optEmail, subject: optStr(150), message: str(2000).min(5, 'Please enter a message'), website: z.string().max(0).optional() })),
-  async (req, res) => {
-    const c = req.body;
-    const row = await db.one('INSERT INTO contact_messages (name, phone, email, subject, message) VALUES ($1,$2,$3,$4,$5) RETURNING id', [c.name, c.phone, c.email, c.subject, c.message]);
-    await notify(null, { type: 'contact_message', title: 'New contact enquiry', message: `${c.name} (${c.phone}): ${c.message.slice(0, 120)}`, dedupeKey: `contact:${row.id}` });
-    res.status(201).json({ ok: true, message: 'Thank you for reaching out. Our team will get back to you soon.' });
-  },
-);
+// Contact Us form: saved first, then emailed to the admin (routes/enquiries.js). A short burst limit per device on top
+// of the hourly form limit stops floods without bothering real visitors.
+const contactBurst = rateLimit({ windowMs: 10 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false, message: { error: 'You have sent several messages in a few minutes. Please wait a little, or call the clinic.' } });
+r.post('/contact', contactBurst, formLimiter, validate(contactSchema), submitEnquiry);
 
 r.get('/gallery', async (_req, res) => {
   res.json(await db.many('SELECT id, url, category, caption FROM gallery_images ORDER BY sort_order, id'));

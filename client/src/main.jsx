@@ -10,6 +10,9 @@ import './index.css';
 // Stop the mouse wheel from silently changing a focused number field (e.g. an amount) while scrolling.
 document.addEventListener('wheel', () => document.activeElement?.type === 'number' && document.activeElement.blur(), { passive: true });
 
+// The pre-rendered head tags (see index.html) are replaced by the ones React renders for each page.
+document.querySelectorAll('[data-pre]').forEach((el) => el.remove());
+
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <BrowserRouter>

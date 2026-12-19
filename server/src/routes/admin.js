@@ -7,6 +7,7 @@ import { upload, storeImage, removeImage, audit } from '../services/storage.js';
 import { sendSms } from '../services/sms.js';
 import { SMTP_KEY, getSmtpPublic, saveSmtpConfig, verifySmtp, sendEmail } from '../services/email.js';
 import { config } from '../config.js';
+import { ratingStatus, refreshGoogleRating } from '../services/googleRating.js';
 import { today } from '../services/time.js';
 import { str, optStr, optDate, pageQuery } from './schemas.js';
 
@@ -33,7 +34,27 @@ const hoursSchema = z.object({
   ),
 });
 
+// Phone numbers are always stored as text, exactly as typed, so a leading zero (09555405839) can never be lost.
+const asText = (v) => (v == null ? '' : String(v));
+const phoneText = z.preprocess(asText, z.string().trim().max(20).regex(/^[+\d\s-]*$/, 'Use digits, spaces, + or - only'));
+const clinicSchema = z
+  .object({
+    name: z.preprocess(asText, z.string().trim().min(2, 'Enter the clinic name').max(150)),
+    doctor: z.preprocess(asText, z.string().trim().max(100)),
+    address: z.preprocess(asText, z.string().trim().max(300)),
+    phone: phoneText,
+    phoneDisplay: z.preprocess(asText, z.string().trim().max(30)),
+    phone2: phoneText.optional(),
+    phone2Display: z.preprocess(asText, z.string().trim().max(30)).optional(),
+    whatsapp: phoneText.optional(),
+    email: z.preprocess(asText, z.union([z.literal(''), z.string().trim().toLowerCase().email('Enter a valid clinic email')])).optional(),
+    adminEmail: z.preprocess(asText, z.union([z.literal(''), z.string().trim().toLowerCase().email('Enter a valid admin email')])).optional(),
+    enquiryNotifyStaff: z.boolean().optional(),
+  })
+  .passthrough();
+
 const SETTING_SCHEMAS = {
+  clinic: clinicSchema,
   hours: hoursSchema,
   doctors: z.array(str(100).min(2)).min(1),
 };
@@ -106,16 +127,7 @@ r.delete('/testimonials/:id', async (req, res) => {
   res.json({ ok: true });
 });
 
-// ---- Contact enquiries
-r.get('/messages', async (req, res) => {
-  const { limit, offset, page } = pageQuery(req.query);
-  const rows = await db.many(`SELECT * FROM contact_messages ${req.query.status ? 'WHERE status = $1' : ''} ORDER BY id DESC LIMIT ${limit} OFFSET ${offset}`, req.query.status ? [req.query.status] : []);
-  const total = (await db.one('SELECT COUNT(*)::int AS n FROM contact_messages')).n;
-  res.json({ rows, total, page, limit });
-});
-r.patch('/messages/:id', validate(z.object({ status: z.enum(['new', 'read', 'replied']) })), async (req, res) => {
-  res.json(await db.one('UPDATE contact_messages SET status = $1 WHERE id = $2 RETURNING *', [req.body.status, Number(req.params.id)]));
-});
+// ---- Contact enquiries: managed in routes/enquiries.js (/api/enquiries), shared by admin and staff.
 
 // ---- SMS
 r.get('/sms-logs', async (_req, res) => res.json(await db.many('SELECT * FROM sms_logs ORDER BY id DESC LIMIT 200')));
@@ -155,6 +167,18 @@ r.post('/smtp/test', adminOnly, validate(z.object({ to: z.string().trim().toLowe
   res.json({ ok: true, messageId: info.messageId });
 });
 
+// ---- Google rating (Places API): status and manual refresh
+r.get('/google-rating', adminOnly, async (_req, res) => res.json(await ratingStatus()));
+r.post('/google-rating/refresh', adminOnly, async (req, res) => {
+  try {
+    await refreshGoogleRating();
+  } catch (err) {
+    throw httpError(502, `Google rating was not updated: ${err.message}`, { expose: true, data: await ratingStatus() });
+  }
+  await audit(null, req.user.id, 'refresh', 'settings', 'google_rating');
+  res.json(await ratingStatus());
+});
+
 // ---- Audit trail
 r.get('/audit', adminOnly, async (req, res) => {
   const { limit, offset } = pageQuery({ limit: 100, ...req.query });
@@ -162,7 +186,7 @@ r.get('/audit', adminOnly, async (req, res) => {
 });
 
 // ---- Backup: full JSON export of the clinic's data (password hashes excluded).
-const BACKUP_TABLES = ['settings', 'patients', 'appointments', 'patient_treatments', 'invoices', 'invoice_items', 'invoice_expenses', 'invoice_emails', 'medications', 'payments', 'notifications', 'contact_messages', 'gallery_images', 'testimonials', 'id_counters', 'audit_logs', 'sms_logs'];
+const BACKUP_TABLES = ['settings', 'patients', 'appointments', 'patient_treatments', 'invoices', 'invoice_items', 'invoice_expenses', 'invoice_emails', 'medications', 'payments', 'notifications', 'contact_messages', 'contact_replies', 'gallery_images', 'testimonials', 'id_counters', 'audit_logs', 'sms_logs'];
 r.get('/backup', adminOnly, async (req, res) => {
   const data = { generated_at: new Date().toISOString(), database: db.kind, tables: {} };
   data.tables.users = await db.many('SELECT id, name, email, role, active, created_at FROM users');

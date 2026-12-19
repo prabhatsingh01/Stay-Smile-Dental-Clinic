@@ -164,7 +164,7 @@ export async function verifySmtp() {
 }
 
 /** Sends one email. Throws (with a readable message) when delivery to the SMTP server fails. */
-export async function sendEmail({ to, subject, text, html, attachments }) {
+export async function sendEmail({ to, subject, text, html, attachments, replyTo }) {
   const c = await getSmtpConfig();
   if (!c?.host || !c.user || !c.pass) throw new EmailNotConfigured();
   try {
@@ -175,6 +175,7 @@ export async function sendEmail({ to, subject, text, html, attachments }) {
       text,
       html,
       attachments,
+      ...(replyTo ? { replyTo } : {}),
     });
     if (info.rejected?.length) throw new Error(`The SMTP server rejected the recipient ${info.rejected.join(', ')}`);
     return { messageId: info.messageId, accepted: info.accepted };

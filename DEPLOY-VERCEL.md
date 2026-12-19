@@ -55,6 +55,8 @@ git push -u origin main
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME` | Same as in `server/.env` (Gmail + App Password) |
 | `CRON_SECRET` | Any long random text (protects the nightly notifications job) |
 | `SMS_PROVIDER` and its keys | Only if you use SMS; otherwise `log` |
+| `SESSION_HOURS`, `REMEMBER_ME_DAYS` | Optional. Sign-in length without / with **Remember me** (defaults 12 hours and 30 days) |
+| `GOOGLE_PLACES_API_KEY`, `GOOGLE_PLACE_ID` | Optional. Turns on the live Google rating (see *Google rating* below) |
 
    If you don't know the website address yet, use `https://staysmile.vercel.app` and fix it in Step 4.
 4. Press **Deploy**. When it finishes, open `https://staysmile-api.vercel.app/api/health`.
@@ -80,7 +82,7 @@ git push
    - **Project Name:** `staysmile`
    - **Root Directory:** `client`
    - **Framework Preset:** Vite (detected automatically). Build command `npm run build`, output `dist`.
-   - No environment variables are needed.
+   - Optional: `VITE_SITE_URL` = the website address (e.g. `https://staysmile.vercel.app`, or your own domain). It is used for canonical links, the sitemap and social previews. Without it `https://staysmile.vercel.app` is used.
 3. Press **Deploy**, then open the address Vercel shows (for example `https://staysmile.vercel.app`).
 
 ---
@@ -92,9 +94,9 @@ git push
    **Deployments → ⋯ → Redeploy**.
 2. Check everything on the live site:
    - Website pages load; booking an appointment works.
-   - `/admin/login` → sign in with `digikraft10@gmail.com`.
+   - `/admin/login` → sign in with the admin email `drvandanamishra24@gmail.com`.
    - Open an invoice → **Download PDF** (the logo should show) → **Send Invoice via Email**.
-   - **Forgot password?** sends a link to `digikraft10@gmail.com` that opens on the live site.
+   - **Forgot password?** sends a link to the account's email that opens on the live site.
 
 ---
 
@@ -120,3 +122,24 @@ deployments.
 - **Photos uploaded later from the admin panel** (gallery, doctor photo) are saved in `server/uploads/` on a normal server. Vercel cannot save files, so there they are stored in the database instead and shown from `/uploads/db/...`. Nothing to set up.
 - **Database:** Vercel must use `DATABASE_URL` (Neon). The built‑in development database is never used in production.
 - The first request after a quiet period can take a few seconds (the function starts and checks the database).
+
+- **Page addresses:** the website is built as one HTML file per page (`/about`, `/treatments/dental-implants`, ...) with its own title, description and structured data, plus `sitemap.xml` and `robots.txt`. `client/vercel.json` (`cleanUrls`) serves them without `.html`; any other address falls back to `app.html`.
+- **Database changes** are added automatically (and only ever added, never removed) the first time the API starts after an update.
+
+## Google rating (optional)
+
+The website shows the clinic's Google rating and review count. Until this is set up it shows the rating typed in **Backup & Settings → Clinic info**.
+
+1. In Google Cloud Console create (or pick) a project with billing enabled, then enable **Places API (New)**.
+2. **APIs & Services → Credentials → Create credentials → API key.** Restrict it: *API restrictions* → **Places API (New)** only. Do not add a website restriction (the key is used by the server, never by the browser).
+3. Find the clinic's **Place ID** with Google's Place ID finder: https://developers.google.com/maps/documentation/places/web-service/place-id
+4. In the **staysmile-api** project add `GOOGLE_PLACES_API_KEY` and `GOOGLE_PLACE_ID` (optionally `GOOGLE_RATING_CACHE_HOURS`, default 12), then redeploy.
+5. In **Backup & Settings → Clinic info → Google rating** press **Refresh now**. It should say *Live from Google*.
+
+The rating is fetched at most every 12 hours (and by the nightly job), so cost stays at roughly 60 to 90 requests a month. Rating and review count are billed by Google as *Place Details Enterprise*; check current pricing and free usage at https://developers.google.com/maps/billing-and-pricing/pricing. If Google cannot be reached, the last good value keeps showing.
+
+## Sign-in and sessions
+
+- Admin and staff each have their own sign-in page (`/admin/login`, `/staff/login`) with **Forgot Password?** links. Reset links expire after 20 minutes and work once.
+- Every sign-in is recorded in **Backup & Settings → Login sessions** (user, role, sign-in and sign-out time, last activity, device). An admin can end any session there. Passwords and tokens are never stored.
+- **View website (signs out)** in the dashboard signs that user out. Switching browser tabs never signs anyone out.
