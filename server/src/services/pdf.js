@@ -43,7 +43,7 @@ export function invoiceTotals(inv) {
   const discountAmount = r2(Number(inv.discount_total || 0) - lineDiscounts);
   const grandTotal = r2(inv.total ?? discountableTotal - discountAmount);
   const v = Number(inv.discount_value || 0);
-  const discountLabel = inv.discount_type === 'percent' ? `Discount (${v}%)` : inv.discount_type === 'fixed' ? 'Discount (fixed amount)' : 'Discount';
+  const discountLabel = inv.discount_type === 'percent' ? `Discount (${v}%)` : inv.discount_type === 'fixed' ? 'Discount (Fixed Amount)' : 'Discount';
   return { treatmentSubtotal, medicineSubtotal, otherExpensesSubtotal, additionalCharges, lineDiscounts, subtotal, discountableTotal, discountAmount, grandTotal, discountLabel };
 }
 const METHOD = { cash: 'Cash', upi: 'UPI', debit_card: 'Debit Card', credit_card: 'Credit Card', online: 'Online', bank_transfer: 'Bank Transfer', other: 'Other' };
@@ -166,13 +166,13 @@ function sectionSubtotals(doc, t) {
   let y = doc.y + 6;
   const x = M + W * 0.45;
   const w = W * 0.55;
-  for (const [label, value] of [['Treatment subtotal', t.treatmentSubtotal], ['Medicine subtotal', t.medicineSubtotal], ['Other expenses subtotal', t.otherExpensesSubtotal]]) {
+  for (const [label, value] of [['Treatment Subtotal', t.treatmentSubtotal], ['Medicine Subtotal', t.medicineSubtotal], ['Other Expenses Subtotal', t.otherExpensesSubtotal]]) {
     doc.fillColor(INK).font('Helvetica').fontSize(9).text(label, x + 6, y, { width: w * 0.6 });
     doc.text(rs(value), x + w * 0.6, y, { width: w * 0.4 - 6, align: 'right' });
     y += 15;
   }
   doc.rect(x, y, w, 20).fill(SKY);
-  doc.fillColor(TEAL).font('Helvetica-Bold').fontSize(10).text('Grand total', x + 6, y + 6, { width: w * 0.6 });
+  doc.fillColor(TEAL).font('Helvetica-Bold').fontSize(10).text('Grand Total', x + 6, y + 6, { width: w * 0.6 });
   doc.text(rs(t.subtotal), x + w * 0.6, y + 6, { width: w * 0.4 - 6, align: 'right' });
   doc.y = y + 26;
   doc.x = M;
@@ -206,7 +206,7 @@ function signature(doc, clinic, doctorName) {
   const top = doc.y;
   const lineY = top + signSpace;
   doc.moveTo(x, lineY).lineTo(x + width, lineY).lineWidth(0.8).strokeColor(INK).stroke();
-  doc.fillColor(MUTED).font('Helvetica').fontSize(7.5).text('Doctor’s signature', x, lineY + 5, { width, align: 'center' });
+  doc.fillColor(MUTED).font('Helvetica').fontSize(7.5).text('Doctor’s Signature', x, lineY + 5, { width, align: 'center' });
   doc.fillColor(INK).font('Helvetica-Bold').fontSize(10).text(doctorName || clinic.doctor, x, lineY + 18, { width, align: 'center' });
   doc.fillColor(MUTED).font('Helvetica').fontSize(7.5).text(clinic.name, x, lineY + 32, { width, align: 'center' });
   doc.y = top + height;
@@ -237,9 +237,9 @@ export async function invoicePdf(res, inv, download) {
       ['Patient', inv.patient_name],
       ['Patient ID', inv.patient_code],
       ['Mobile', inv.mobile],
-      ['Invoice date', formatDate(inv.invoice_date)],
+      ['Invoice Date', formatDate(inv.invoice_date)],
       ['Dentist', inv.dentist_name || clinic.doctor],
-      ['Treatment date', formatDate(inv.treatment_date)],
+      ['Treatment Date', formatDate(inv.treatment_date)],
       ['Status', inv.status.toUpperCase()],
     ],
     4,
@@ -255,26 +255,25 @@ export async function invoicePdf(res, inv, download) {
   ];
   const t = invoiceTotals(inv);
   section(doc, 'Treatment');
-  table(doc, cols('Treatment'), (inv.items || []).map((it) => [it.treatment_name, itemDescription(it) || '-', qty(it.quantity), rs(it.rate), rs(it.amount)]), { emptyText: 'No treatment charges.' });
+  table(doc, cols('Treatment'), (inv.items || []).map((it) => [it.treatment_name, itemDescription(it) || '-', qty(it.quantity), rs(it.rate), rs(it.amount)]), { emptyText: 'No Treatment Charges.' });
   section(doc, 'Other Expenses');
-  table(doc, cols('Expense'), (inv.expenses || []).map((e) => [e.expense_name, e.description || '-', qty(e.quantity), rs(e.unit_price), rs(e.amount)]), { emptyText: 'No other expenses.' });
+  table(doc, cols('Expense'), (inv.expenses || []).map((e) => [e.expense_name, e.description || '-', qty(e.quantity), rs(e.unit_price), rs(e.amount)]), { emptyText: 'No Other Expenses.' });
   section(doc, 'Other Medicines');
-  table(doc, cols('Medicines'), (inv.medications || []).map((m) => [m.medicine_name, medicineDescription(m) || '-', qty(m.quantity ?? 1), rs(m.unit_price), rs(m.amount)]), { emptyText: 'No medicines.' });
+  table(doc, cols('Medicines'), (inv.medications || []).map((m) => [m.medicine_name, medicineDescription(m) || '-', qty(m.quantity ?? 1), rs(m.unit_price), rs(m.amount)]), { emptyText: 'No Medicines.' });
   sectionSubtotals(doc, t);
 
   const paid = Number(inv.amount_paid || 0);
   const balance = Math.max(0, inv.total - paid);
   totals(doc, [
-    ['Grand total (all subtotals)', rs(t.subtotal)],
-    ...(t.additionalCharges ? [['Additional charges', rs(t.additionalCharges)]] : []),
-    ...(t.lineDiscounts ? [['Line discounts', `- ${rs(t.lineDiscounts)}`]] : []),
+    ...(t.additionalCharges ? [['Additional Charges', rs(t.additionalCharges)]] : []),
+    ...(t.lineDiscounts ? [['Line Discounts', `- ${rs(t.lineDiscounts)}`]] : []),
     [t.discountLabel, `- ${rs(t.discountAmount)}`],
-    ['Final payable amount', rs(t.grandTotal), true],
-    ['Amount received', rs(paid)],
-    ['Outstanding balance', rs(balance), true],
+    ['Final Payable Amount', rs(t.grandTotal), true],
+    ['Amount Received', rs(paid)],
+    ['Outstanding Balance', rs(balance), true],
   ]);
   if (inv.payments?.length) {
-    section(doc, 'Payments received');
+    section(doc, 'Payments Received');
     table(
       doc,
       [

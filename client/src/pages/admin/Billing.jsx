@@ -124,11 +124,11 @@ function ConsolidatedSubtotal({ totals }) {
   );
   return (
     <dl className="space-y-1.5 rounded-xl border border-brand-200 bg-brand-50 px-4 py-3" data-testid="section-subtotals">
-      {line('Treatment subtotal', totals.treatmentSubtotal)}
-      {line('Medicine subtotal', totals.medicineSubtotal)}
-      {line('Other expenses subtotal', totals.otherExpensesSubtotal)}
+      {line('Treatment Subtotal', totals.treatmentSubtotal)}
+      {line('Medicine Subtotal', totals.medicineSubtotal)}
+      {line('Other Expenses Subtotal', totals.otherExpensesSubtotal)}
       <div className="flex items-center justify-between gap-4 border-t border-brand-200 pt-2">
-        <dt className="text-sm font-bold text-brand-900">Grand total</dt>
+        <dt className="text-sm font-bold text-brand-900">Grand Total</dt>
         <dd className="text-lg font-extrabold tabular-nums text-brand-700" data-testid="consolidated-subtotal">{inr(totals.subtotal, 2)}</dd>
       </div>
     </dl>
@@ -258,7 +258,7 @@ export function CatalogSelect({ kind, catalog, value, onSelect, invalid, label, 
   );
 }
 
-const discountLabel = (type, value) => (type === 'percent' ? `Discount (${n(value)}%)` : type === 'fixed' ? 'Discount (fixed)' : 'Discount');
+const discountLabel = (type, value) => (type === 'percent' ? `Discount (${n(value)}%)` : type === 'fixed' ? 'Discount (Fixed)' : 'Discount');
 
 /** Discount type and value: none, a fixed rupee amount, or a percentage of the subtotal. */
 export function DiscountFields({ type, value, onType, onValue, error, idPrefix = 'disc' }) {
@@ -534,7 +534,7 @@ export function InvoiceForm() {
       <PageHeader title={editing ? 'Edit invoice' : 'Create New Bill'} subtitle={editing ? 'Invoice number stays the same. Totals are recalculated by the server.' : 'Enter the Patient ID to load treatments that are ready to bill. The invoice number is generated when you save.'} />
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="min-w-0 space-y-6">
-          <Card title="Bill details">
+          <Card title="Bill Details">
             <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3">
               <div className="sm:col-span-2 md:col-span-3">
                 <PatientPicker label="Patient ID" value={patient} onChange={choosePatient} error={errors.patient_id} disabled={editing && prevPaid > 0} />
@@ -627,21 +627,20 @@ export function InvoiceForm() {
           </Card>
         </div>
         <div className="min-w-0 space-y-6 xl:sticky xl:top-20 xl:self-start">
-          <Card title="Bill summary">
+          <Card title="Bill Summary">
             <dl className="space-y-2 text-sm">
-              <SumRow label="Grand total (all subtotals)" value={inr(calc.subtotal, 2)} />
-              {calc.additionalCharges > 0 && <SumRow label="Additional charges (older bill)" value={inr(calc.additionalCharges, 2)} />}
-              {calc.lineDiscounts > 0 && <SumRow label="Line discounts (older bill)" value={`− ${inr(calc.lineDiscounts, 2)}`} cls="text-success" />}
+              {calc.additionalCharges > 0 && <SumRow label="Additional Charges (Older Bill)" value={inr(calc.additionalCharges, 2)} />}
+              {calc.lineDiscounts > 0 && <SumRow label="Line Discounts (Older Bill)" value={`− ${inr(calc.lineDiscounts, 2)}`} cls="text-success" />}
             </dl>
             <div className="mt-4 rounded-xl border border-line bg-brand-50/40 p-3">
               <DiscountFields type={disc.type} value={disc.value} onType={(t) => setDisc({ type: t, value: t ? disc.value : '' })} onValue={(v) => setDisc({ ...disc, value: v })} error={calc.discountError || errors.discount_value} />
             </div>
             <dl className="mt-4 space-y-2 text-sm">
               <SumRow label={discountLabel(disc.type, disc.value)} value={`− ${inr(calc.discountAmount, 2)}`} cls="text-success" />
-              <div className="flex justify-between rounded-lg bg-brand-50 px-3 py-2 text-base"><dt className="font-semibold text-brand-900">Final payable amount</dt><dd className="font-extrabold tabular-nums text-brand-700">{inr(calc.grandTotal, 2)}</dd></div>
-              <SumRow label="Previously paid" value={inr(calc.prev, 2)} />
-              {!editing && <SumRow label="Current payment" value={inr(calc.current, 2)} />}
-              <div className="flex justify-between rounded-lg bg-danger-light px-3 py-2 text-base"><dt className="font-semibold text-danger">Outstanding balance</dt><dd className="font-extrabold tabular-nums text-danger">{inr(Math.max(0, calc.remaining), 2)}</dd></div>
+              <div className="flex justify-between rounded-lg bg-brand-50 px-3 py-2 text-base"><dt className="font-semibold text-brand-900">Final Payable Amount</dt><dd className="font-extrabold tabular-nums text-brand-700">{inr(calc.grandTotal, 2)}</dd></div>
+              <SumRow label="Previously Paid" value={inr(calc.prev, 2)} />
+              {!editing && <SumRow label="Current Payment" value={inr(calc.current, 2)} />}
+              <div className="flex justify-between rounded-lg bg-danger-light px-3 py-2 text-base"><dt className="font-semibold text-danger">Outstanding Balance</dt><dd className="font-extrabold tabular-nums text-danger">{inr(Math.max(0, calc.remaining), 2)}</dd></div>
             </dl>
             <p className="mt-2 text-[11px] text-slate-400">Totals are recalculated by the server when you save.</p>
             {!editing && advance > 0 && (
@@ -757,8 +756,8 @@ function DiscountModal({ open, onClose, inv, onSaved }) {
         <dl className="space-y-1.5 rounded-xl bg-slate-50 p-3">
           <SumRow label="Subtotal" value={inr(inv.grand_subtotal, 2)} />
           <SumRow label={discountLabel(d.type, d.value)} value={`− ${inr(amount, 2)}`} cls="text-success" />
-          <SumRow label="Final payable amount" value={inr(total, 2)} strong />
-          <SumRow label="Already paid" value={inr(inv.amount_paid, 2)} />
+          <SumRow label="Final Payable Amount" value={inr(total, 2)} strong />
+          <SumRow label="Already Paid" value={inr(inv.amount_paid, 2)} />
         </dl>
         {err && <p className="rounded-lg bg-danger-light px-3 py-2 text-danger" role="alert">{err}</p>}
       </div>
@@ -832,31 +831,30 @@ export function InvoiceView() {
         }
       />
       <div className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-        <StatCard label="Total invoice amount" value={inr(inv.total, 2)} icon={FileText} />
-        <StatCard label="Amount received" value={inr(inv.amount_paid, 2)} icon={Wallet} tone="green" />
-        <StatCard label="Remaining balance" value={inr(Math.max(0, inv.balance), 2)} icon={Receipt} tone="red" />
+        <StatCard label="Total Invoice Amount" value={inr(inv.total, 2)} icon={FileText} />
+        <StatCard label="Amount Received" value={inr(inv.amount_paid, 2)} icon={Wallet} tone="green" />
+        <StatCard label="Remaining Balance" value={inr(Math.max(0, inv.balance), 2)} icon={Receipt} tone="red" />
         <div className="admin-card flex flex-col justify-center gap-1 p-4"><span className="text-xs text-slate-500">Status</span><StatusBadge status={inv.status} />{inv.emailed_at && <span className="text-xs text-success">Emailed {fmtDateTime(inv.emailed_at)}</span>}</div>
       </div>
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="min-w-0 space-y-6">
-      <ViewSection title="Treatment" nameLabel="Treatment" empty="No treatment charges."
+      <ViewSection title="Treatment" nameLabel="Treatment" empty="No Treatment Charges."
         rows={inv.items.map((it) => ({ key: it.id, name: it.treatment_name, badge: it.treatment_id ? 'From history' : null, desc: [it.tooth_number && `Tooth ${it.tooth_number}`, it.description].filter(Boolean).join(' · '), qty: it.quantity, rate: it.rate, total: it.amount, note: Number(it.discount) > 0 ? `incl. line discount ${inr(it.discount, 2)}` : null }))} />
-      <ViewSection title="Other Expenses" nameLabel="Expense" empty="No other expenses."
+      <ViewSection title="Other Expenses" nameLabel="Expense" empty="No Other Expenses."
         rows={inv.expenses.map((e) => ({ key: e.id, name: e.expense_name, desc: e.description, qty: e.quantity, rate: e.unit_price, total: e.amount }))} />
-      <ViewSection title="Other Medicines" nameLabel="Medicines" empty="No medicines."
+      <ViewSection title="Other Medicines" nameLabel="Medicines" empty="No Medicines."
         rows={inv.medications.map((m) => ({ key: m.id, name: m.medicine_name, desc: [m.instructions, m.dosage, m.frequency, m.duration].filter(Boolean).join(' · '), qty: m.quantity ?? 1, rate: m.unit_price, total: m.amount }))} />
       <ConsolidatedSubtotal totals={totals} />
       </div>
       <div className="min-w-0 space-y-6">
-        <Card title="Invoice summary" actions={inv.status !== 'cancelled' && <button type="button" className="btn-secondary btn-sm" onClick={() => setDiscOpen(true)}><Percent className="h-4 w-4" /> {inv.discount_type ? 'Change discount' : 'Apply discount'}</button>}>
+        <Card title="Invoice Summary" actions={inv.status !== 'cancelled' && <button type="button" className="btn-secondary btn-sm" onClick={() => setDiscOpen(true)}><Percent className="h-4 w-4" /> {inv.discount_type ? 'Change discount' : 'Apply discount'}</button>}>
           <dl className="space-y-2 text-sm">
-            <SumRow label="Grand total (all subtotals)" value={inr(totals.subtotal, 2)} />
-            {inv.additional_charges > 0 && <SumRow label="Additional charges" value={inr(inv.additional_charges, 2)} />}
-            {inv.line_discounts > 0 && <SumRow label="Line discounts" value={`− ${inr(inv.line_discounts, 2)}`} cls="text-success" />}
+            {inv.additional_charges > 0 && <SumRow label="Additional Charges" value={inr(inv.additional_charges, 2)} />}
+            {inv.line_discounts > 0 && <SumRow label="Line Discounts" value={`− ${inr(inv.line_discounts, 2)}`} cls="text-success" />}
             <SumRow label={discountLabel(inv.discount_type, inv.discount_value)} value={`− ${inr(inv.discount_amount, 2)}`} cls="text-success" />
-            <div className="flex justify-between rounded-lg bg-brand-50 px-3 py-2 text-base"><dt className="font-semibold text-brand-900">Final payable amount</dt><dd className="font-extrabold tabular-nums text-brand-700">{inr(inv.total, 2)}</dd></div>
-            <SumRow label="Amount received" value={inr(inv.amount_paid, 2)} cls="text-success" />
-            <div className="flex justify-between rounded-lg bg-danger-light px-3 py-2"><dt className="font-semibold text-danger">Outstanding balance</dt><dd className="font-extrabold tabular-nums text-danger">{inr(Math.max(0, inv.balance), 2)}</dd></div>
+            <div className="flex justify-between rounded-lg bg-brand-50 px-3 py-2 text-base"><dt className="font-semibold text-brand-900">Final Payable Amount</dt><dd className="font-extrabold tabular-nums text-brand-700">{inr(inv.total, 2)}</dd></div>
+            <SumRow label="Amount Received" value={inr(inv.amount_paid, 2)} cls="text-success" />
+            <div className="flex justify-between rounded-lg bg-danger-light px-3 py-2"><dt className="font-semibold text-danger">Outstanding Balance</dt><dd className="font-extrabold tabular-nums text-danger">{inr(Math.max(0, inv.balance), 2)}</dd></div>
           </dl>
         </Card>
         <Card title="Email history" bodyClass="p-0">
@@ -876,13 +874,13 @@ export function InvoiceView() {
         </Card>
       </div>
       </div>
-      <Card title="Payments on this invoice" className="mt-6" bodyClass="p-0">
+      <Card title="Payments On This Invoice" className="mt-6" bodyClass="p-0">
         {inv.payments.length === 0 ? (
           <Empty icon={Wallet} title="No payments yet" />
         ) : (
           <div className="table-wrap">
             <table className="tbl">
-              <thead><tr><th>Receipt</th><th>Date & time</th><th>Method</th><th className="text-right">Amount</th><th>Status</th><th>Received by</th><th /></tr></thead>
+              <thead><tr><th>Receipt</th><th>Date & Time</th><th>Method</th><th className="text-right">Amount</th><th>Status</th><th>Received By</th><th /></tr></thead>
               <tbody>
                 {inv.payments.map((p) => (
                   <tr key={p.id}><td className="font-mono text-xs">{p.receipt_number}</td><td>{fmtDateTime(p.paid_at)}</td><td>{METHODS[p.method]}</td><td className="text-right font-semibold">{inr(p.amount, 2)}</td><td><StatusBadge status={p.status} /></td><td>{p.received_by_name || '—'}</td>

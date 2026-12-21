@@ -232,18 +232,20 @@ test('E. one consolidated subtotal (treatments + medicines + other expenses); di
   assert.equal(pdf.status, 200);
   const text = pdfText(pdf.data);
   // After the Medicine section: each section's subtotal on its own line, then the grand total of the subtotals.
-  const iT = text.indexOf('Treatment subtotal');
-  const iM = text.indexOf('Medicine subtotal');
-  const iE = text.indexOf('Other expenses subtotal');
-  const iG = text.indexOf('Grand total\n');
+  const iT = text.indexOf('Treatment Subtotal');
+  const iM = text.indexOf('Medicine Subtotal');
+  const iE = text.indexOf('Other Expenses Subtotal');
+  const iG = text.indexOf('Grand Total\n');
   assert.ok(iT >= 0 && iT < iM && iM < iE && iE < iG, `subtotal lines in order: ${iT} ${iM} ${iE} ${iG}`);
   for (const amount of ['Rs. 500.00', 'Rs. 120.00', 'Rs. 300.00', 'Rs. 920.00']) assert.ok(text.includes(amount), amount);
-  assert.equal(text.split('Treatment subtotal').length - 1, 1, 'printed once (not after each section)');
+  assert.equal(text.split('Treatment Subtotal').length - 1, 1, 'printed once (not after each section)');
+  assert.ok(!/all subtotals/i.test(text), 'no "Grand total (all subtotals)" row in the summary');
+  for (const label of ['Final Payable Amount', 'Amount Received', 'Outstanding Balance']) assert.ok(text.includes(label), label);
   assert.ok(!/payment due|due date/i.test(text), 'no Payment Due Date on the invoice');
   // The consolidated subtotal is printed right after the Medicine section, before the discount and payable lines.
   const iMed = text.indexOf('Other Medicines');
   const iSub = iT;
-  const iPay = text.indexOf('Final payable amount');
+  const iPay = text.indexOf('Final Payable Amount');
   assert.ok(iMed >= 0 && iMed < iSub && iSub < iPay, `order: medicines ${iMed}, subtotal ${iSub}, payable ${iPay}`);
   assert.ok(text.includes('Amoxicillin 500mg') && text.includes('X-ray Charges') && text.includes('Check-up'), 'no line details removed');
 });
