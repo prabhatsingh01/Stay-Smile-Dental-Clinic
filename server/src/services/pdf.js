@@ -157,13 +157,23 @@ function totals(doc, lines) {
   doc.x = M;
 }
 
-/** The consolidated subtotal bar under the Medicine section. */
-function sectionSubtotal(doc, label, value) {
-  ensureSpace(doc, 26);
-  const y = doc.y + 4;
-  doc.rect(M, y, W, 20).fill(SKY);
-  doc.fillColor(INK).font('Helvetica-Bold').fontSize(9).text(label, M + 6, y + 6, { width: W * 0.7 });
-  doc.fillColor(TEAL).text(rs(value), M + W * 0.7, y + 6, { width: W * 0.3 - 6, align: 'right' });
+/**
+ * The subtotals block under the Medicine section: each section's subtotal on its own line, then the grand total of
+ * all the subtotals on a shaded bar. Kept together on one page.
+ */
+function sectionSubtotals(doc, t) {
+  ensureSpace(doc, 3 * 15 + 34);
+  let y = doc.y + 6;
+  const x = M + W * 0.45;
+  const w = W * 0.55;
+  for (const [label, value] of [['Treatment subtotal', t.treatmentSubtotal], ['Medicine subtotal', t.medicineSubtotal], ['Other expenses subtotal', t.otherExpensesSubtotal]]) {
+    doc.fillColor(INK).font('Helvetica').fontSize(9).text(label, x + 6, y, { width: w * 0.6 });
+    doc.text(rs(value), x + w * 0.6, y, { width: w * 0.4 - 6, align: 'right' });
+    y += 15;
+  }
+  doc.rect(x, y, w, 20).fill(SKY);
+  doc.fillColor(TEAL).font('Helvetica-Bold').fontSize(10).text('Grand total', x + 6, y + 6, { width: w * 0.6 });
+  doc.text(rs(t.subtotal), x + w * 0.6, y + 6, { width: w * 0.4 - 6, align: 'right' });
   doc.y = y + 26;
   doc.x = M;
 }
@@ -250,12 +260,12 @@ export async function invoicePdf(res, inv, download) {
   table(doc, cols('Expense'), (inv.expenses || []).map((e) => [e.expense_name, e.description || '-', qty(e.quantity), rs(e.unit_price), rs(e.amount)]), { emptyText: 'No other expenses.' });
   section(doc, 'Other Medicines');
   table(doc, cols('Medicines'), (inv.medications || []).map((m) => [m.medicine_name, medicineDescription(m) || '-', qty(m.quantity ?? 1), rs(m.unit_price), rs(m.amount)]), { emptyText: 'No medicines.' });
-  sectionSubtotal(doc, 'Subtotal (treatments + medicines + other expenses)', t.subtotal);
+  sectionSubtotals(doc, t);
 
   const paid = Number(inv.amount_paid || 0);
   const balance = Math.max(0, inv.total - paid);
   totals(doc, [
-    ['Subtotal', rs(t.subtotal)],
+    ['Grand total (all subtotals)', rs(t.subtotal)],
     ...(t.additionalCharges ? [['Additional charges', rs(t.additionalCharges)]] : []),
     ...(t.lineDiscounts ? [['Line discounts', `- ${rs(t.lineDiscounts)}`]] : []),
     [t.discountLabel, `- ${rs(t.discountAmount)}`],

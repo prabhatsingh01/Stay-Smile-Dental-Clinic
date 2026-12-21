@@ -12,9 +12,9 @@ Not committed or deployed yet.
 - Discount fields on the bill stack when there is no room, so "No discount" is no longer cut off. (`Billing.jsx`)
 - Checked every dashboard page as admin and staff at 320 px and 375 px wide: no page scrolls sideways (only the swipeable tab strips do, as intended).
 
-### 1. One consolidated subtotal
-- Per-section subtotals (Treatment, Other Expenses, Medicines) are gone from the bill form, the invoice page and the PDF.
-- One "Subtotal (treatments + medicines + other expenses)" appears right after the Medicine section; the summary then shows discount, final payable amount, received and outstanding.
+### 1. Subtotals block after the Medicine section
+- The subtotals no longer sit under each table. One block appears right after the Medicine section (bill form, invoice page and PDF), with one line per section: Treatment subtotal, Medicine subtotal, Other expenses subtotal, then the Grand total of all the subtotals.
+- The summary then shows the grand total, discount, final payable amount, received and outstanding.
 - camelCase names: `treatmentSubtotal`, `medicineSubtotal`, `otherExpensesSubtotal`, `subtotal`, `discountAmount`, `grandTotal` in `billTotals()` (client) and `invoiceTotals()` (server PDF).
 - Totals, discount and payments are calculated exactly as before; no line details were removed.
 

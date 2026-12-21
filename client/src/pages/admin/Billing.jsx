@@ -111,13 +111,27 @@ export function billTotals({ items = [], expenses = [], meds = [], additional = 
   return { treatmentSubtotal, medicineSubtotal, otherExpensesSubtotal, subtotal, additionalCharges, lineDiscounts, discountableTotal, discountAmount, discountError, grandTotal: r2(discountableTotal - discountAmount) };
 }
 
-/** The one consolidated subtotal shown right after the Medicine section (invoice form and invoice view). */
-function ConsolidatedSubtotal({ value }) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-xl border border-brand-200 bg-brand-50 px-4 py-3">
-      <span className="text-sm font-semibold text-brand-900">Subtotal <span className="font-normal text-slate-500">(treatments + medicines + other expenses)</span></span>
-      <span className="text-lg font-extrabold tabular-nums text-brand-700" data-testid="consolidated-subtotal">{inr(value, 2)}</span>
+/**
+ * The subtotals block shown right after the Medicine section (invoice form and invoice view): each section's subtotal
+ * on its own line, then the grand total of all the subtotals.
+ */
+function ConsolidatedSubtotal({ totals }) {
+  const line = (label, value) => (
+    <div className="flex items-center justify-between gap-4 text-sm">
+      <dt className="text-slate-600">{label}</dt>
+      <dd className="font-semibold tabular-nums text-ink">{inr(value, 2)}</dd>
     </div>
+  );
+  return (
+    <dl className="space-y-1.5 rounded-xl border border-brand-200 bg-brand-50 px-4 py-3" data-testid="section-subtotals">
+      {line('Treatment subtotal', totals.treatmentSubtotal)}
+      {line('Medicine subtotal', totals.medicineSubtotal)}
+      {line('Other expenses subtotal', totals.otherExpensesSubtotal)}
+      <div className="flex items-center justify-between gap-4 border-t border-brand-200 pt-2">
+        <dt className="text-sm font-bold text-brand-900">Grand total</dt>
+        <dd className="text-lg font-extrabold tabular-nums text-brand-700" data-testid="consolidated-subtotal">{inr(totals.subtotal, 2)}</dd>
+      </div>
+    </dl>
   );
 }
 
@@ -606,7 +620,7 @@ export function InvoiceForm() {
             emptyText="No medicines on this bill."
           />
 
-          <ConsolidatedSubtotal value={calc.subtotal} />
+          <ConsolidatedSubtotal totals={calc} />
 
           <Card title="Notes">
             <Textarea value={h.notes} onChange={(e) => setH({ ...h, notes: e.target.value })} placeholder="Shown on the printed invoice" />
@@ -615,7 +629,7 @@ export function InvoiceForm() {
         <div className="min-w-0 space-y-6 xl:sticky xl:top-20 xl:self-start">
           <Card title="Bill summary">
             <dl className="space-y-2 text-sm">
-              <SumRow label="Subtotal (treatments + medicines + other expenses)" value={inr(calc.subtotal, 2)} strong />
+              <SumRow label="Grand total (all subtotals)" value={inr(calc.subtotal, 2)} />
               {calc.additionalCharges > 0 && <SumRow label="Additional charges (older bill)" value={inr(calc.additionalCharges, 2)} />}
               {calc.lineDiscounts > 0 && <SumRow label="Line discounts (older bill)" value={`− ${inr(calc.lineDiscounts, 2)}`} cls="text-success" />}
             </dl>
@@ -831,12 +845,12 @@ export function InvoiceView() {
         rows={inv.expenses.map((e) => ({ key: e.id, name: e.expense_name, desc: e.description, qty: e.quantity, rate: e.unit_price, total: e.amount }))} />
       <ViewSection title="Other Medicines" nameLabel="Medicines" empty="No medicines."
         rows={inv.medications.map((m) => ({ key: m.id, name: m.medicine_name, desc: [m.instructions, m.dosage, m.frequency, m.duration].filter(Boolean).join(' · '), qty: m.quantity ?? 1, rate: m.unit_price, total: m.amount }))} />
-      <ConsolidatedSubtotal value={totals.subtotal} />
+      <ConsolidatedSubtotal totals={totals} />
       </div>
       <div className="min-w-0 space-y-6">
         <Card title="Invoice summary" actions={inv.status !== 'cancelled' && <button type="button" className="btn-secondary btn-sm" onClick={() => setDiscOpen(true)}><Percent className="h-4 w-4" /> {inv.discount_type ? 'Change discount' : 'Apply discount'}</button>}>
           <dl className="space-y-2 text-sm">
-            <SumRow label="Subtotal (treatments + medicines + other expenses)" value={inr(totals.subtotal, 2)} strong />
+            <SumRow label="Grand total (all subtotals)" value={inr(totals.subtotal, 2)} />
             {inv.additional_charges > 0 && <SumRow label="Additional charges" value={inr(inv.additional_charges, 2)} />}
             {inv.line_discounts > 0 && <SumRow label="Line discounts" value={`− ${inr(inv.line_discounts, 2)}`} cls="text-success" />}
             <SumRow label={discountLabel(inv.discount_type, inv.discount_value)} value={`− ${inr(inv.discount_amount, 2)}`} cls="text-success" />
