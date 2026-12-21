@@ -205,7 +205,7 @@ export default function Treatments() {
         subtitle="Enter or search a Patient ID to add a treatment to that patient's history"
         actions={
           <>
-            <a className="btn-secondary btn-sm" href={fileUrl(`/reports/treatments${qs({ format: 'xlsx', from: f.from || '2000-01-01', to: f.to })}`)}><FileSpreadsheet className="h-4 w-4" /> Export</a>
+            {isAdmin && <a className="btn-secondary btn-sm" href={fileUrl(`/reports/treatments${qs({ format: 'xlsx', from: f.from || '2000-01-01', to: f.to })}`)}><FileSpreadsheet className="h-4 w-4" /> Export</a>}
             <button type="button" className="btn-primary btn-sm" onClick={() => setOpen(true)}><Plus className="h-4 w-4" /> Record treatment</button>
           </>
         }

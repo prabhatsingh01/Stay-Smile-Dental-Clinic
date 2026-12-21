@@ -29,7 +29,8 @@ export const DEFAULT_SETTINGS = {
     social: { facebook: '', instagram: '', youtube: '', x: '', linkedin: '' },
   },
   hours: {
-    slotMinutes: 30,
+    // Fixed at 10 minutes since Update 5 (see APPOINTMENT_INTERVAL_MINUTES in hours.js); kept so older clients read it.
+    slotMinutes: 10,
     // 0 = Sunday ... 6 = Saturday
     days: {
       0: openDay(),
@@ -84,6 +85,8 @@ async function load() {
   cache = { ...DEFAULT_SETTINGS };
   // Only known keys are cached: private rows such as the encrypted SMTP settings never reach the settings API.
   for (const r of rows) if (r.key in DEFAULT_SETTINGS) cache[r.key] = r.value;
+  // Appointment slots are always 10 minutes apart, whatever an older saved setting says.
+  if (cache.hours) cache.hours = { ...cache.hours, slotMinutes: 10 };
   return cache;
 }
 
@@ -170,6 +173,6 @@ export async function setSetting(key, value) {
      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
     [key, JSON.stringify(value)],
   );
-  if (cache) cache[key] = value;
+  if (cache) cache[key] = key === 'hours' ? { ...value, slotMinutes: 10 } : value;
   return value;
 }

@@ -219,15 +219,16 @@ export function Modal({ open, onClose, title, children, footer, size = 'md' }) {
   const w = { sm: 'max-w-md', md: 'max-w-xl', lg: 'max-w-3xl', xl: 'max-w-5xl' }[size];
   return createPortal(
     <div className="fixed inset-0 z-[60] flex items-end justify-center bg-ink/50 p-0 sm:items-center md:backdrop-blur-sm sm:p-4" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
-      <div className={`flex max-h-[94vh] w-full ${w} animate-fade-up flex-col rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl`}>
-        <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-6 py-4">
-          <h2 className="font-display text-lg font-bold">{title}</h2>
+      <div className={`flex max-h-[94vh] max-h-[94dvh] w-full ${w} animate-fade-up flex-col rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl`}>
+        <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-6 sm:py-4">
+          <h2 className="min-w-0 break-words font-display text-lg font-bold">{title}</h2>
           <button type="button" onClick={onClose} className="grid h-9 w-9 place-items-center rounded-full hover:bg-slate-100" aria-label="Close">
             <X className="h-5 w-5" />
           </button>
         </header>
-        <div className="scrollbar-thin flex-1 overflow-y-auto px-6 py-5">{children}</div>
-        {footer && <footer className="flex flex-wrap justify-end gap-2 border-t border-slate-100 px-6 py-4">{footer}</footer>}
+        <div className="scrollbar-thin flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">{children}</div>
+        {/* Phones: footer buttons share the full width and stay clear of the home bar. */}
+        {footer && <footer className="flex flex-wrap justify-end gap-2 border-t border-slate-100 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4 [&>*]:flex-1 sm:[&>*]:flex-none">{footer}</footer>}
       </div>
     </div>,
     document.body,

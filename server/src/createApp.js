@@ -13,6 +13,7 @@ import { config, ROOT } from './config.js';
 import { initDb, db } from './db/index.js';
 import { requireAuth, notFound, errorHandler } from './middleware/index.js';
 import { seedSettings } from './services/settings.js';
+import { seedCatalog } from './services/catalog.js';
 import { refreshGoogleRating, googleConfigured } from './services/googleRating.js';
 import { expireOldSessions } from './services/sessions.js';
 import { startScheduler, processDateNotifications, refreshNotificationsIfStale } from './services/notifications.js';
@@ -28,6 +29,7 @@ import notificationRoutes from './routes/notifications.js';
 import reportRoutes from './routes/reports.js';
 import adminRoutes from './routes/admin.js';
 import enquiryRoutes from './routes/enquiries.js';
+import catalogRoutes from './routes/catalog.js';
 
 async function ensureAdmin() {
   const { n } = await db.one('SELECT COUNT(*)::int AS n FROM users');
@@ -48,6 +50,7 @@ async function ensureAdmin() {
 export async function createApp() {
   await initDb();
   await seedSettings();
+  await seedCatalog();
   await ensureAdmin();
 
   const app = express();
@@ -114,6 +117,7 @@ export async function createApp() {
   });
   app.use('/api/enquiries', requireAuth, enquiryRoutes);
   app.use('/api/reports', requireAuth, reportRoutes);
+  app.use('/api/billing-catalog', requireAuth, catalogRoutes);
   app.use('/api/admin', requireAuth, adminRoutes);
   app.use('/api', notFound);
 

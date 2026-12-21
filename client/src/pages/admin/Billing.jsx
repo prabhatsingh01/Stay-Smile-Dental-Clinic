@@ -1,10 +1,9 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Ban, Mail, CreditCard, Download, Edit3, FilePlus2, FileSpreadsheet, FileText, Percent, Plus, Printer, Receipt, Trash2, Wallet } from 'lucide-react';
+import { Ban, ChevronDown, Mail, CreditCard, Download, Edit3, FilePlus2, FileSpreadsheet, FileText, Percent, Plus, Printer, Receipt, Trash2, Wallet } from 'lucide-react';
 import { api, fileUrl, qs } from '../../lib/api.js';
 import { announceChange, useApi, useDebounced } from '../../lib/hooks.js';
-import { METHODS, addDays, fmtDate, fmtDateTime, inr, todayStr } from '../../lib/format.js';
-import { TREATMENT_NAMES } from '../../data/content.js';
+import { METHODS, fmtDate, fmtDateTime, inr, todayStr } from '../../lib/format.js';
 import { useSettings } from '../../context/SettingsContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Badge, Card, Empty, ErrorBox, Input, Loading, Modal, PageHeader, Pagination, PatientPicker, SearchBox, Select, StatCard, StatusBadge, Textarea, downloadFile, useToast } from '../../components/admin/ui.jsx';
@@ -43,7 +42,7 @@ export function InvoicesList() {
         ) : (
           <div className="table-wrap">
             <table className="tbl">
-              <thead><tr><th>Invoice</th><th>Date</th><th>Patient</th><th>Mobile</th><th className="text-right">Total</th><th className="text-right">Paid</th><th className="text-right">Balance</th><th>Due</th><th>Status</th><th className="text-right">Actions</th></tr></thead>
+              <thead><tr><th>Invoice</th><th>Date</th><th>Patient</th><th>Mobile</th><th className="text-right">Total</th><th className="text-right">Paid</th><th className="text-right">Balance</th><th>Status</th><th className="text-right">Actions</th></tr></thead>
               <tbody>
                 {data.rows.map((i) => (
                   <tr key={i.id} className="cursor-pointer" onClick={() => navigate(`/admin/billing/${i.id}`)}>
@@ -54,7 +53,6 @@ export function InvoicesList() {
                     <td className="text-right">{inr(i.total, 2)}</td>
                     <td className="text-right text-emerald-700">{inr(i.amount_paid, 2)}</td>
                     <td className={`text-right font-semibold ${i.balance > 0 && i.status !== 'cancelled' ? 'text-rose-600' : 'text-slate-400'}`}>{inr(Math.max(0, i.balance), 2)}</td>
-                    <td>{fmtDate(i.due_date)}</td>
                     <td><StatusBadge status={i.status} /></td>
                     <td className="text-right" onClick={(e) => e.stopPropagation()}>
                       <a href={fileUrl(`/invoices/${i.id}/pdf?download=1`)} className="btn-ghost btn-sm" title="Download PDF"><Download className="h-4 w-4" /></a>
@@ -76,7 +74,6 @@ export function InvoicesList() {
 const ITEM = () => ({ _key: newRef(), treatment_id: null, treatment_name: '', description: '', quantity: 1, rate: '', discount: 0, tooth_number: '', treatment_date: '' });
 const EXPENSE = () => ({ _key: newRef(), expense_name: '', description: '', quantity: 1, unit_price: '' });
 const MEDICINE = () => ({ _key: newRef(), medicine_name: '', instructions: '', quantity: 1, unit_price: '', dosage: '', frequency: '', duration: '' });
-const EXPENSE_NAMES = ['Dental Lab Charges', 'Crown Fabrication Charges', 'X-ray Charges', 'External Laboratory Charges', 'Other Miscellaneous Expenses'];
 const n = (v) => Number(v) || 0;
 const r2 = (v) => Math.round(v * 100) / 100;
 function SumRow({ label, value, cls = '', strong = false }) {
@@ -86,25 +83,165 @@ function SumRow({ label, value, cls = '', strong = false }) {
 }
 const newRef = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
-/** Works out the invoice totals exactly as the server does (the server recalculates and has the final word). */
+/**
+ * Works out the invoice totals exactly as the server does (the server recalculates and has the final word).
+ * subtotal is the one consolidated subtotal shown after the Medicine section: treatments + medicines + other expenses.
+ * grandTotal is the final payable amount after the discount.
+ */
 export function billTotals({ items = [], expenses = [], meds = [], additional = 0, discountType = '', discountValue = 0 }) {
-  const treatment = r2(items.reduce((s, i) => s + r2(n(i.quantity || 1) * n(i.rate)), 0));
+  const treatmentSubtotal = r2(items.reduce((s, i) => s + r2(n(i.quantity || 1) * n(i.rate)), 0));
   const lineDiscounts = r2(items.reduce((s, i) => s + n(i.discount), 0));
-  const expense = r2(expenses.reduce((s, e) => s + r2(n(e.quantity) * n(e.unit_price)), 0));
-  const medicine = r2(meds.reduce((s, m) => s + r2(n(m.quantity) * n(m.unit_price)), 0));
-  const grand = r2(treatment + expense + medicine + n(additional) - lineDiscounts);
+  const otherExpensesSubtotal = r2(expenses.reduce((s, e) => s + r2(n(e.quantity) * n(e.unit_price)), 0));
+  const medicineSubtotal = r2(meds.reduce((s, m) => s + r2(n(m.quantity) * n(m.unit_price)), 0));
+  const subtotal = r2(treatmentSubtotal + medicineSubtotal + otherExpensesSubtotal);
+  const additionalCharges = r2(n(additional));
+  // Additional charges and per-line discounts exist only on older bills.
+  const discountableTotal = r2(subtotal + additionalCharges - lineDiscounts);
   const v = n(discountValue);
-  let discount = 0;
+  let discountAmount = 0;
   let discountError = '';
   if (String(discountValue).trim() !== '' && (Number.isNaN(Number(discountValue)) || Number(discountValue) < 0)) discountError = 'Enter 0 or more';
   else if (discountType === 'percent') {
     if (v > 100) discountError = 'A percentage must be between 0 and 100';
-    else discount = r2((grand * v) / 100);
+    else discountAmount = r2((discountableTotal * v) / 100);
   } else if (discountType === 'fixed') {
-    if (v > grand + 0.001) discountError = 'Cannot be more than the subtotal';
-    else discount = r2(v);
+    if (v > discountableTotal + 0.001) discountError = 'Cannot be more than the subtotal';
+    else discountAmount = r2(v);
   }
-  return { treatment, lineDiscounts, expense, medicine, grand, discount, discountError, total: r2(grand - discount) };
+  return { treatmentSubtotal, medicineSubtotal, otherExpensesSubtotal, subtotal, additionalCharges, lineDiscounts, discountableTotal, discountAmount, discountError, grandTotal: r2(discountableTotal - discountAmount) };
+}
+
+/** The one consolidated subtotal shown right after the Medicine section (invoice form and invoice view). */
+function ConsolidatedSubtotal({ value }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-xl border border-brand-200 bg-brand-50 px-4 py-3">
+      <span className="text-sm font-semibold text-brand-900">Subtotal <span className="font-normal text-slate-500">(treatments + medicines + other expenses)</span></span>
+      <span className="text-lg font-extrabold tabular-nums text-brand-700" data-testid="consolidated-subtotal">{inr(value, 2)}</span>
+    </div>
+  );
+}
+
+/** Loads the billing catalog (treatments and other expenses) from the database once per form. */
+function useCatalog() {
+  const [state, setState] = useState({ loading: true, error: null, rows: [] });
+  const load = () => {
+    setState((s) => ({ ...s, loading: true, error: null }));
+    api
+      .get('/billing-catalog')
+      .then((rows) => setState({ loading: false, error: null, rows }))
+      .catch((e) => setState({ loading: false, error: e.message || 'Could not load the list', rows: [] }));
+  };
+  useEffect(load, []);
+  return { ...state, reload: load };
+}
+
+const catalogRate = (it) => (it.rate == null ? '' : Number(it.rate));
+
+/**
+ * Searchable dropdown of billing catalog items. Only items from the list can be chosen (no free text), so names stay
+ * consistent. Shows loading, empty and error states. A name already on an older bill that is no longer in the list
+ * is still shown, so the bill can be edited.
+ */
+export function CatalogSelect({ kind, catalog, value, onSelect, invalid, label, line }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const [hi, setHi] = useState(0);
+  const boxRef = useRef(null);
+  const inputRef = useRef(null);
+  const listId = useId();
+  const options = useMemo(() => {
+    const all = catalog.rows.filter((r) => r.kind === kind);
+    const s = q.trim().toLowerCase();
+    return s ? all.filter((r) => r.name.toLowerCase().includes(s) || (r.description || '').toLowerCase().includes(s)) : all;
+  }, [catalog.rows, kind, q]);
+  useEffect(() => setHi(0), [q, open]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDoc = (e) => boxRef.current && !boxRef.current.contains(e.target) && setOpen(false);
+    document.addEventListener('mousedown', onDoc);
+    document.addEventListener('touchstart', onDoc);
+    return () => {
+      document.removeEventListener('mousedown', onDoc);
+      document.removeEventListener('touchstart', onDoc);
+    };
+  }, [open]);
+  const choose = (it) => {
+    onSelect(it);
+    setOpen(false);
+    setQ('');
+  };
+  const openList = () => {
+    setOpen(true);
+    setTimeout(() => inputRef.current?.focus(), 0);
+  };
+  const onKey = (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setHi((h) => Math.min(h + 1, options.length - 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (options[hi]) choose(options[hi]); }
+    else if (e.key === 'Escape') setOpen(false);
+  };
+  const what = kind === 'treatment' ? 'treatment' : 'expense';
+  return (
+    <div ref={boxRef} className="relative">
+      <button
+        type="button"
+        onClick={() => (open ? setOpen(false) : openList())}
+        className={`input flex min-h-[42px] items-center justify-between gap-2 text-left ${invalid ? 'input-error' : ''}`}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={`${label}, line ${line}`}
+      >
+        <span className={`min-w-0 break-words leading-snug ${value ? 'font-semibold text-ink' : 'text-slate-400'}`}>{value || `Select ${what}`}</span>
+        <ChevronDown className={`h-4 w-4 shrink-0 text-slate-400 transition ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <div className="absolute left-0 right-0 z-30 mt-1 overflow-hidden rounded-xl border border-line bg-white shadow-soft">
+          <div className="border-b border-line p-2">
+            <input
+              ref={inputRef}
+              className="input py-2"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              onKeyDown={onKey}
+              placeholder={`Search ${what}s…`}
+              role="combobox"
+              aria-controls={listId}
+              aria-expanded="true"
+              aria-autocomplete="list"
+              aria-label={`Search ${what}s`}
+            />
+          </div>
+          <ul id={listId} role="listbox" className="scrollbar-thin max-h-60 overflow-y-auto py-1 text-sm">
+            {catalog.loading && <li className="px-3 py-2 text-slate-500">Loading {what}s…</li>}
+            {!catalog.loading && catalog.error && (
+              <li className="px-3 py-2 text-danger">
+                Could not load the list. <button type="button" className="font-semibold underline" onClick={catalog.reload}>Try again</button>
+              </li>
+            )}
+            {!catalog.loading && !catalog.error && options.length === 0 && (
+              <li className="px-3 py-2 text-slate-500">{q ? `No ${what} matches "${q}".` : `No ${what}s in the list yet.`} The admin can add them in Settings → Billing items.</li>
+            )}
+            {options.map((it, i) => (
+              <li key={it.id} role="option" aria-selected={value === it.name}>
+                <button
+                  type="button"
+                  onMouseEnter={() => setHi(i)}
+                  onClick={() => choose(it)}
+                  className={`flex w-full items-start justify-between gap-3 px-3 py-2 text-left ${i === hi ? 'bg-brand-50' : ''} ${value === it.name ? 'font-semibold text-brand-800' : ''}`}
+                >
+                  <span className="min-w-0">
+                    <span className="block break-words">{it.name}</span>
+                    {it.description && <span className="block text-xs text-slate-500">{it.description}</span>}
+                  </span>
+                  {it.rate != null && <span className="shrink-0 tabular-nums text-slate-600">{inr(it.rate, 2)}</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
 }
 
 const discountLabel = (type, value) => (type === 'percent' ? `Discount (${n(value)}%)` : type === 'fixed' ? 'Discount (fixed)' : 'Discount');
@@ -112,7 +249,7 @@ const discountLabel = (type, value) => (type === 'percent' ? `Discount (${n(valu
 /** Discount type and value: none, a fixed rupee amount, or a percentage of the subtotal. */
 export function DiscountFields({ type, value, onType, onValue, error, idPrefix = 'disc' }) {
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2">
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-2">
       <div>
         <label className="label" htmlFor={`${idPrefix}-type`}>Discount type</label>
         <select id={`${idPrefix}-type`} className="input" value={type} onChange={(e) => onType(e.target.value)}>
@@ -137,7 +274,7 @@ export function DiscountFields({ type, value, onType, onValue, error, idPrefix =
           aria-invalid={!!error}
         />
       </div>
-      {error && <p className="field-error col-span-2" role="alert">{error}</p>}
+      {error && <p className="field-error col-span-full" role="alert">{error}</p>}
     </div>
   );
 }
@@ -194,8 +331,12 @@ function NameField({ value, onChange, suggestions = [], invalid, ...rest }) {
   );
 }
 
-function LineTable({ title, nameLabel, rows, keys, onChange, onAdd, addLabel, errors = {}, errPrefix, suggestions = [], emptyText, subtotalLabel, subtotal, locked = () => false }) {
+function LineTable({ title, nameLabel, rows, keys, onChange, onAdd, addLabel, errors = {}, errPrefix, suggestions = [], emptyText, locked = () => false, catalogKind, catalog }) {
   const set = (i, k, v) => onChange(rows.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  // Choosing a catalog item fills in its name, its description (unless one was typed) and its rate per unit (when the
+  // list has one). Quantity stays editable and the line total is worked out from quantity × rate.
+  const pick = (i, it) =>
+    onChange(rows.map((x, j) => (j === i ? { ...x, [keys.name]: it.name, [keys.desc]: String(x[keys.desc] || '').trim() ? x[keys.desc] : it.description || '', [keys.rate]: it.rate == null ? x[keys.rate] : catalogRate(it), [keys.qty]: x[keys.qty] || 1 } : x)));
   const err = (i, k) => errors[`${errPrefix}.${i}.${k}`];
   // The header row and every line share this grid, so each heading sits exactly above its field.
   const grid = 'md:grid md:grid-cols-[minmax(0,1fr)_4.75rem_7rem_7rem_2.25rem] md:items-start md:gap-x-2';
@@ -220,6 +361,8 @@ function LineTable({ title, nameLabel, rows, keys, onChange, onAdd, addLabel, er
                 <span className={lbl}>{nameLabel}</span>
                 {lock ? (
                   <p className="break-words py-2 pl-3.5 text-sm font-semibold leading-snug text-ink">{row[keys.name]} <Badge tone="teal" className="ml-1">From history</Badge>{row.tooth_number && <span className="block text-xs font-normal text-slate-500">Tooth {row.tooth_number}</span>}</p>
+                ) : catalogKind ? (
+                  <CatalogSelect kind={catalogKind} catalog={catalog} value={row[keys.name] || ''} onSelect={(it) => pick(i, it)} invalid={!!err(i, keys.name)} label={nameLabel} line={i + 1} />
                 ) : (
                   <NameField value={row[keys.name] || ''} onChange={(v) => set(i, keys.name, v)} suggestions={suggestions} invalid={!!err(i, keys.name)} maxLength={150} aria-label={`${nameLabel} name, line ${i + 1}`} placeholder="Choose or type" />
                 )}
@@ -247,10 +390,6 @@ function LineTable({ title, nameLabel, rows, keys, onChange, onAdd, addLabel, er
           );
         })}
       </div>
-      <div className="flex items-center justify-end gap-3 border-t border-line bg-slate-50/60 px-4 py-2.5 text-sm">
-        <span className="text-slate-500">{subtotalLabel}</span>
-        <span className="min-w-[7.5rem] text-right font-bold tabular-nums text-ink">{inr(subtotal, 2)}</span>
-      </div>
     </Card>
   );
 }
@@ -263,7 +402,8 @@ export function InvoiceForm() {
   const toast = useToast();
   const { settings } = useSettings();
   const [patient, setPatient] = useState(null);
-  const [h, setH] = useState({ invoice_date: todayStr(), dentist_name: settings.doctors[0], treatment_date: todayStr(), due_date: addDays(todayStr(), 7), additional_charges: 0, notes: '' });
+  const [h, setH] = useState({ invoice_date: todayStr(), dentist_name: settings.doctors[0], treatment_date: todayStr(), additional_charges: 0, notes: '' });
+  const catalog = useCatalog();
   const [items, setItems] = useState([]);
   const [expenses, setExpenses] = useState([]);
   const [meds, setMeds] = useState([]);
@@ -283,7 +423,7 @@ export function InvoiceForm() {
     if (editing) {
       api.get(`/invoices/${id}`).then((inv) => {
         setPatient({ id: inv.patient_id, full_name: inv.patient_name, patient_code: inv.patient_code, mobile: inv.mobile });
-        setH({ invoice_date: inv.invoice_date, dentist_name: inv.dentist_name || '', treatment_date: inv.treatment_date || '', due_date: inv.due_date || '', additional_charges: inv.additional_charges, notes: inv.notes || '' });
+        setH({ invoice_date: inv.invoice_date, dentist_name: inv.dentist_name || '', treatment_date: inv.treatment_date || '', additional_charges: inv.additional_charges, notes: inv.notes || '' });
         setItems(inv.items.map((i) => ({ _key: `i${i.id}`, treatment_id: i.treatment_id || null, treatment_name: i.treatment_name, quantity: i.quantity, rate: i.rate, discount: i.discount, treatment_date: i.treatment_date || '', tooth_number: i.tooth_number || '', description: i.description || '' })));
         setExpenses(inv.expenses.map((e) => ({ _key: `e${e.id}`, expense_name: e.expense_name, description: e.description || '', expense_date: e.expense_date || '', quantity: e.quantity, unit_price: e.unit_price })));
         setMeds(inv.medications.map((m) => ({ _key: `m${m.id}`, medicine_name: m.medicine_name, instructions: m.instructions || '', duration: m.duration || '', medication_date: m.medication_date || '', quantity: m.quantity ?? 1, unit_price: m.unit_price ?? '', dosage: m.dosage || '', frequency: m.frequency || '' })));
@@ -324,10 +464,10 @@ export function InvoiceForm() {
 
   const calc = useMemo(() => {
     const t = billTotals({ items, expenses, meds, additional: h.additional_charges, discountType: disc.type, discountValue: disc.value });
-    const adv = !editing && applyAdvance ? Math.min(advance, t.total) : 0;
+    const adv = !editing && applyAdvance ? Math.min(advance, t.grandTotal) : 0;
     const prev = editing ? prevPaid : adv;
     const current = n(pay.amount);
-    return { ...t, prev, current, remaining: r2(t.total - prev - current) };
+    return { ...t, prev, current, remaining: r2(t.grandTotal - prev - current) };
   }, [items, expenses, meds, h.additional_charges, disc, pay.amount, applyAdvance, advance, editing, prevPaid]);
 
   const selectedIds = new Set(items.map((i) => i.treatment_id).filter(Boolean));
@@ -390,7 +530,6 @@ export function InvoiceForm() {
               <Input label="Patient ID" value={patient?.patient_code || ''} disabled />
               <Input label="Invoice Date" type="date" value={h.invoice_date} onChange={(e) => setH({ ...h, invoice_date: e.target.value })} />
               <Input label="Treatment Date" type="date" value={h.treatment_date} onChange={(e) => setH({ ...h, treatment_date: e.target.value })} />
-              <Input label="Payment Due Date" type="date" value={h.due_date} onChange={(e) => setH({ ...h, due_date: e.target.value })} error={errors.due_date} />
               <Select label="Doctor" value={h.dentist_name} onChange={(e) => setH({ ...h, dentist_name: e.target.value })}>
                 {[...new Set([...settings.doctors, h.dentist_name].filter(Boolean))].map((d) => <option key={d}>{d}</option>)}
               </Select>
@@ -433,10 +572,9 @@ export function InvoiceForm() {
             addLabel="Add treatment"
             errors={errors}
             errPrefix="items"
-            suggestions={TREATMENT_NAMES}
-            emptyText="No treatment lines yet. Tick a treatment above or add one (for example Check-up)."
-            subtotalLabel="Treatment subtotal"
-            subtotal={calc.treatment}
+            catalogKind="treatment"
+            catalog={catalog}
+            emptyText="No treatment lines yet. Tick a treatment above or add one from the list (for example Check-up)."
             locked={(row) => !!row.treatment_id}
           />
 
@@ -450,10 +588,9 @@ export function InvoiceForm() {
             addLabel="Add expense"
             errors={errors}
             errPrefix="expenses"
-            suggestions={EXPENSE_NAMES}
+            catalogKind="expense"
+            catalog={catalog}
             emptyText="No other expenses (laboratory work, crown fabrication, X-rays and similar)."
-            subtotalLabel="Other expenses subtotal"
-            subtotal={calc.expense}
           />
 
           <LineTable
@@ -467,9 +604,9 @@ export function InvoiceForm() {
             errors={errors}
             errPrefix="medications"
             emptyText="No medicines on this bill."
-            subtotalLabel="Other medicines subtotal"
-            subtotal={calc.medicine}
           />
+
+          <ConsolidatedSubtotal value={calc.subtotal} />
 
           <Card title="Notes">
             <Textarea value={h.notes} onChange={(e) => setH({ ...h, notes: e.target.value })} placeholder="Shown on the printed invoice" />
@@ -478,19 +615,16 @@ export function InvoiceForm() {
         <div className="min-w-0 space-y-6 xl:sticky xl:top-20 xl:self-start">
           <Card title="Bill summary">
             <dl className="space-y-2 text-sm">
-              <SumRow label="Treatment subtotal" value={inr(calc.treatment, 2)} />
-              <SumRow label="Other expenses subtotal" value={inr(calc.expense, 2)} />
-              <SumRow label="Other medicines subtotal" value={inr(calc.medicine, 2)} />
-              {n(h.additional_charges) > 0 && <SumRow label="Additional charges (older bill)" value={inr(h.additional_charges, 2)} />}
+              <SumRow label="Subtotal (treatments + medicines + other expenses)" value={inr(calc.subtotal, 2)} strong />
+              {calc.additionalCharges > 0 && <SumRow label="Additional charges (older bill)" value={inr(calc.additionalCharges, 2)} />}
               {calc.lineDiscounts > 0 && <SumRow label="Line discounts (older bill)" value={`− ${inr(calc.lineDiscounts, 2)}`} cls="text-success" />}
-              <SumRow label="Subtotal" value={inr(calc.grand, 2)} strong />
             </dl>
             <div className="mt-4 rounded-xl border border-line bg-brand-50/40 p-3">
               <DiscountFields type={disc.type} value={disc.value} onType={(t) => setDisc({ type: t, value: t ? disc.value : '' })} onValue={(v) => setDisc({ ...disc, value: v })} error={calc.discountError || errors.discount_value} />
             </div>
             <dl className="mt-4 space-y-2 text-sm">
-              <SumRow label={discountLabel(disc.type, disc.value)} value={`− ${inr(calc.discount, 2)}`} cls="text-success" />
-              <div className="flex justify-between rounded-lg bg-brand-50 px-3 py-2 text-base"><dt className="font-semibold text-brand-900">Final payable amount</dt><dd className="font-extrabold tabular-nums text-brand-700">{inr(calc.total, 2)}</dd></div>
+              <SumRow label={discountLabel(disc.type, disc.value)} value={`− ${inr(calc.discountAmount, 2)}`} cls="text-success" />
+              <div className="flex justify-between rounded-lg bg-brand-50 px-3 py-2 text-base"><dt className="font-semibold text-brand-900">Final payable amount</dt><dd className="font-extrabold tabular-nums text-brand-700">{inr(calc.grandTotal, 2)}</dd></div>
               <SumRow label="Previously paid" value={inr(calc.prev, 2)} />
               {!editing && <SumRow label="Current payment" value={inr(calc.current, 2)} />}
               <div className="flex justify-between rounded-lg bg-danger-light px-3 py-2 text-base"><dt className="font-semibold text-danger">Outstanding balance</dt><dd className="font-extrabold tabular-nums text-danger">{inr(Math.max(0, calc.remaining), 2)}</dd></div>
@@ -527,7 +661,7 @@ export function InvoiceForm() {
 
 /* ---------------- Invoice view ---------------- */
 /** A read-only billing section: table on wide screens, labelled cards on phones. */
-function ViewSection({ title, nameLabel, rows, subtotalLabel, subtotal, empty }) {
+function ViewSection({ title, nameLabel, rows, empty }) {
   return (
     <Card title={title} bodyClass="p-0">
       {rows.length === 0 ? (
@@ -563,10 +697,6 @@ function ViewSection({ title, nameLabel, rows, subtotalLabel, subtotal, empty })
           </ul>
         </>
       )}
-      <div className="flex items-center justify-end gap-3 border-t border-line bg-slate-50/60 px-4 py-2.5 text-sm">
-        <span className="text-slate-500">{subtotalLabel}</span>
-        <span className="font-bold tabular-nums">{inr(subtotal, 2)}</span>
-      </div>
     </Card>
   );
 }
@@ -653,6 +783,9 @@ export function InvoiceView() {
     }
   };
   if (error) return <ErrorBox error={error} onRetry={reload} />;
+  // One consolidated subtotal: treatments + medicines + other expenses (the stored category totals).
+  const totals = { treatmentSubtotal: Number(inv.subtotal), medicineSubtotal: Number(inv.medicine_total), otherExpensesSubtotal: Number(inv.expense_total) };
+  totals.subtotal = r2(totals.treatmentSubtotal + totals.medicineSubtotal + totals.otherExpensesSubtotal);
   const doCancel = async () => {
     setBusy(true);
     try {
@@ -688,26 +821,24 @@ export function InvoiceView() {
         <StatCard label="Total invoice amount" value={inr(inv.total, 2)} icon={FileText} />
         <StatCard label="Amount received" value={inr(inv.amount_paid, 2)} icon={Wallet} tone="green" />
         <StatCard label="Remaining balance" value={inr(Math.max(0, inv.balance), 2)} icon={Receipt} tone="red" />
-        <div className="admin-card flex flex-col justify-center gap-1 p-4"><span className="text-xs text-slate-500">Status</span><StatusBadge status={inv.status} /><span className="text-xs text-slate-400">Due {fmtDate(inv.due_date)}</span>{inv.emailed_at && <span className="text-xs text-success">Emailed {fmtDateTime(inv.emailed_at)}</span>}</div>
+        <div className="admin-card flex flex-col justify-center gap-1 p-4"><span className="text-xs text-slate-500">Status</span><StatusBadge status={inv.status} />{inv.emailed_at && <span className="text-xs text-success">Emailed {fmtDateTime(inv.emailed_at)}</span>}</div>
       </div>
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="min-w-0 space-y-6">
-      <ViewSection title="Treatment" nameLabel="Treatment" subtotalLabel="Treatment subtotal" subtotal={inv.subtotal} empty="No treatment charges."
+      <ViewSection title="Treatment" nameLabel="Treatment" empty="No treatment charges."
         rows={inv.items.map((it) => ({ key: it.id, name: it.treatment_name, badge: it.treatment_id ? 'From history' : null, desc: [it.tooth_number && `Tooth ${it.tooth_number}`, it.description].filter(Boolean).join(' · '), qty: it.quantity, rate: it.rate, total: it.amount, note: Number(it.discount) > 0 ? `incl. line discount ${inr(it.discount, 2)}` : null }))} />
-      <ViewSection title="Other Expenses" nameLabel="Expense" subtotalLabel="Other expenses subtotal" subtotal={inv.expense_total} empty="No other expenses."
+      <ViewSection title="Other Expenses" nameLabel="Expense" empty="No other expenses."
         rows={inv.expenses.map((e) => ({ key: e.id, name: e.expense_name, desc: e.description, qty: e.quantity, rate: e.unit_price, total: e.amount }))} />
-      <ViewSection title="Other Medicines" nameLabel="Medicines" subtotalLabel="Other medicines subtotal" subtotal={inv.medicine_total} empty="No medicines."
+      <ViewSection title="Other Medicines" nameLabel="Medicines" empty="No medicines."
         rows={inv.medications.map((m) => ({ key: m.id, name: m.medicine_name, desc: [m.instructions, m.dosage, m.frequency, m.duration].filter(Boolean).join(' · '), qty: m.quantity ?? 1, rate: m.unit_price, total: m.amount }))} />
+      <ConsolidatedSubtotal value={totals.subtotal} />
       </div>
       <div className="min-w-0 space-y-6">
         <Card title="Invoice summary" actions={inv.status !== 'cancelled' && <button type="button" className="btn-secondary btn-sm" onClick={() => setDiscOpen(true)}><Percent className="h-4 w-4" /> {inv.discount_type ? 'Change discount' : 'Apply discount'}</button>}>
           <dl className="space-y-2 text-sm">
-            <SumRow label="Treatment subtotal" value={inr(inv.subtotal, 2)} />
-            <SumRow label="Other expenses subtotal" value={inr(inv.expense_total, 2)} />
-            <SumRow label="Other medicines subtotal" value={inr(inv.medicine_total, 2)} />
+            <SumRow label="Subtotal (treatments + medicines + other expenses)" value={inr(totals.subtotal, 2)} strong />
             {inv.additional_charges > 0 && <SumRow label="Additional charges" value={inr(inv.additional_charges, 2)} />}
             {inv.line_discounts > 0 && <SumRow label="Line discounts" value={`− ${inr(inv.line_discounts, 2)}`} cls="text-success" />}
-            <SumRow label="Subtotal" value={inr(inv.grand_subtotal, 2)} strong />
             <SumRow label={discountLabel(inv.discount_type, inv.discount_value)} value={`− ${inr(inv.discount_amount, 2)}`} cls="text-success" />
             <div className="flex justify-between rounded-lg bg-brand-50 px-3 py-2 text-base"><dt className="font-semibold text-brand-900">Final payable amount</dt><dd className="font-extrabold tabular-nums text-brand-700">{inr(inv.total, 2)}</dd></div>
             <SumRow label="Amount received" value={inr(inv.amount_paid, 2)} cls="text-success" />
@@ -793,17 +924,20 @@ export function Outstanding() {
   const [pay, setPay] = useState(null);
   const { data, error, loading, reload } = useApi(`/invoices${qs({ outstanding: 1, search: ds, page, limit: 25 })}`);
   useEffect(() => setPage(1), [ds]);
-  const t = todayStr();
+  const { isAdmin } = useAuth();
   return (
     <div>
       <PageHeader
         title="Outstanding Payments"
         subtitle={data ? `${data.total} invoices · ${inr(data.totalBalance, 2)} pending` : 'Patients with pending balances'}
         actions={
-          <>
-            <a href={fileUrl('/invoices/outstanding/statement.pdf')} target="_blank" rel="noreferrer" className="btn-secondary btn-sm"><Printer className="h-4 w-4" /> Print Outstanding Statement</a>
-            <button type="button" className="btn-secondary btn-sm" onClick={() => downloadFile(fileUrl('/reports/outstanding?format=xlsx'))}><FileSpreadsheet className="h-4 w-4" /> Export to Excel</button>
-          </>
+          // Exports (statement PDF, Excel) are for the admin only; the API refuses them for staff too.
+          isAdmin && (
+            <>
+              <a href={fileUrl('/invoices/outstanding/statement.pdf')} target="_blank" rel="noreferrer" className="btn-secondary btn-sm"><Printer className="h-4 w-4" /> Print Outstanding Statement</a>
+              <button type="button" className="btn-secondary btn-sm" onClick={() => downloadFile(fileUrl('/reports/outstanding?format=xlsx'))}><FileSpreadsheet className="h-4 w-4" /> Export to Excel</button>
+            </>
+          )
         }
       />
       <div className="admin-card">
@@ -816,7 +950,7 @@ export function Outstanding() {
         ) : (
           <div className="table-wrap">
             <table className="tbl">
-              <thead><tr><th>Patient ID</th><th>Patient Name</th><th>Mobile</th><th>Invoice</th><th className="text-right">Total Bill</th><th className="text-right">Amount Paid</th><th className="text-right">Remaining</th><th>Invoice Date</th><th>Due Date</th><th className="text-right">Actions</th></tr></thead>
+              <thead><tr><th>Patient ID</th><th>Patient Name</th><th>Mobile</th><th>Invoice</th><th className="text-right">Total Bill</th><th className="text-right">Amount Paid</th><th className="text-right">Remaining</th><th>Invoice Date</th><th className="text-right">Actions</th></tr></thead>
               <tbody>
                 {data.rows.map((i) => (
                   <tr key={i.id}>
@@ -828,7 +962,6 @@ export function Outstanding() {
                     <td className="text-right text-emerald-700">{inr(i.amount_paid, 2)}</td>
                     <td className="text-right font-bold text-rose-600">{inr(i.balance, 2)}</td>
                     <td>{fmtDate(i.invoice_date)}</td>
-                    <td>{fmtDate(i.due_date)} {i.due_date && i.due_date < t && <Badge tone="red">Overdue</Badge>}</td>
                     <td className="text-right">
                       <div className="flex justify-end gap-1">
                         <button type="button" className="btn-primary btn-sm" onClick={() => setPay(i)}>Receive Payment</button>

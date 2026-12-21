@@ -32,6 +32,8 @@ export function PatientsList() {
     return n;
   });
   const allOnPage = data?.rows.length > 0 && data.rows.every((r) => selected.has(r.id));
+  // Exports are admin-only (Update 5): staff see no export options and the API refuses them too.
+  const { isAdmin } = useAuth();
   const exportUrl = (extra) => fileUrl(`/reports/patients${qs({ format: 'xlsx', ...extra })}`);
   const filtered = ds || filters.status || filters.balance || filters.from || filters.to;
 
@@ -42,7 +44,7 @@ export function PatientsList() {
         subtitle="Search by Patient ID, name or mobile number"
         actions={
           <>
-            <div className="relative">
+            {isAdmin && <div className="relative">
               <details className="group">
                 <summary className="btn-secondary btn-sm cursor-pointer list-none">
                   <FileSpreadsheet className="h-4 w-4" /> Export to Excel
@@ -55,7 +57,7 @@ export function PatientsList() {
                   <button type="button" className="w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-50" onClick={() => downloadFile(fileUrl('/reports/appointments?format=xlsx&from=2000-01-01&to=2100-01-01'))}>All appointment history</button>
                 </div>
               </details>
-            </div>
+            </div>}
             <Link to="/admin/patients/new" className="btn-primary btn-sm">
               <UserPlus className="h-4 w-4" /> Add New Patient
             </Link>
@@ -131,8 +133,8 @@ export function PatientsList() {
                         <Link to={`/admin/patients/${p.id}?tab=appointments`} className="btn-ghost btn-sm" title="Appointment history"><CalendarDays className="h-4 w-4" /></Link>
                         <Link to={`/admin/patients/${p.id}?tab=billing`} className="btn-ghost btn-sm" title="Billing history"><Receipt className="h-4 w-4" /></Link>
                         <Link to={`/admin/patients/${p.id}?tab=payments`} className="btn-ghost btn-sm" title="Payment history"><CreditCard className="h-4 w-4" /></Link>
-                        <a href={fileUrl(`/patients/${p.id}/record.pdf?download=1`)} className="btn-ghost btn-sm" title="Download patient record"><Download className="h-4 w-4" /></a>
-                        <a href={fileUrl(`/patients/${p.id}/record.pdf`)} target="_blank" rel="noreferrer" className="btn-ghost btn-sm" title="Print patient record"><Printer className="h-4 w-4" /></a>
+                        {isAdmin && <a href={fileUrl(`/patients/${p.id}/record.pdf?download=1`)} className="btn-ghost btn-sm" title="Download patient record"><Download className="h-4 w-4" /></a>}
+                        {isAdmin && <a href={fileUrl(`/patients/${p.id}/record.pdf`)} target="_blank" rel="noreferrer" className="btn-ghost btn-sm" title="Print patient record"><Printer className="h-4 w-4" /></a>}
                       </div>
                     </td>
                   </tr>
@@ -345,8 +347,8 @@ export function PatientProfile() {
               <Link to={`/admin/billing/new?patient=${p.id}`} className="btn btn-sm bg-white/15 text-white hover:bg-white/25"><FilePlus2 className="h-4 w-4" /> Invoice</Link>
               <button type="button" onClick={() => setModal('pay')} className="btn btn-sm bg-white/15 text-white hover:bg-white/25"><CreditCard className="h-4 w-4" /> Receive payment</button>
               <Link to={`/admin/patients/${p.id}/edit`} className="btn btn-sm bg-white/15 text-white hover:bg-white/25"><Edit3 className="h-4 w-4" /> Edit</Link>
-              <a href={fileUrl(`/patients/${p.id}/record.pdf?download=1`)} className="btn btn-sm bg-white/15 text-white hover:bg-white/25"><Download className="h-4 w-4" /> Record</a>
-              <a href={fileUrl(`/patients/${p.id}/record.pdf`)} target="_blank" rel="noreferrer" className="btn btn-sm bg-white/15 text-white hover:bg-white/25"><Printer className="h-4 w-4" /> Print</a>
+              {isAdmin && <a href={fileUrl(`/patients/${p.id}/record.pdf?download=1`)} className="btn btn-sm bg-white/15 text-white hover:bg-white/25"><Download className="h-4 w-4" /> Record</a>}
+              {isAdmin && <a href={fileUrl(`/patients/${p.id}/record.pdf`)} target="_blank" rel="noreferrer" className="btn btn-sm bg-white/15 text-white hover:bg-white/25"><Printer className="h-4 w-4" /> Print</a>}
               {isAdmin && !p.deleted_at && <button type="button" onClick={del} className="btn btn-sm bg-rose-500/80 text-white hover:bg-rose-600"><Trash2 className="h-4 w-4" /></button>}
             </div>
           </div>
@@ -424,12 +426,12 @@ export function PatientProfile() {
           </Card>
         )}
         {tab === 'appointments' && (
-          <Card title="Appointment timeline" bodyClass="p-0" actions={<><a className="btn-ghost btn-sm" href={fileUrl(`/reports/appointments?format=xlsx&patient_id=${p.id}`)}><FileSpreadsheet className="h-4 w-4" /> Export</a><button type="button" className="btn-primary btn-sm" onClick={() => setModal('appt')}><CalendarPlus className="h-4 w-4" /> Book</button></>}>
+          <Card title="Appointment timeline" bodyClass="p-0" actions={<>{isAdmin && <a className="btn-ghost btn-sm" href={fileUrl(`/reports/appointments?format=xlsx&patient_id=${p.id}`)}><FileSpreadsheet className="h-4 w-4" /> Export</a>}<button type="button" className="btn-primary btn-sm" onClick={() => setModal('appt')}><CalendarPlus className="h-4 w-4" /> Book</button></>}>
             {appointments.length ? <ApptTable rows={appointments} onOpen={setActiveAppt} /> : <Empty icon={CalendarDays} title="No appointments yet" />}
           </Card>
         )}
         {tab === 'treatments' && (
-          <Card title="Treatment history" bodyClass="p-0" actions={<><a className="btn-ghost btn-sm" href={fileUrl(`/reports/treatments?format=xlsx&patient_id=${p.id}`)}><FileSpreadsheet className="h-4 w-4" /> Export</a><button type="button" className="btn-primary btn-sm" onClick={() => setModal('treatment')}><Stethoscope className="h-4 w-4" /> Add treatment</button></>}>
+          <Card title="Treatment history" bodyClass="p-0" actions={<>{isAdmin && <a className="btn-ghost btn-sm" href={fileUrl(`/reports/treatments?format=xlsx&patient_id=${p.id}`)}><FileSpreadsheet className="h-4 w-4" /> Export</a>}<button type="button" className="btn-primary btn-sm" onClick={() => setModal('treatment')}><Stethoscope className="h-4 w-4" /> Add treatment</button></>}>
             {treatments.length > 0 && (
               <div className="grid grid-cols-2 gap-3 border-b border-line p-4 text-sm sm:grid-cols-4">
                 {[
@@ -486,17 +488,16 @@ export function PatientProfile() {
           </Card>
         )}
         {tab === 'billing' && (
-          <Card title="Billing history" bodyClass="p-0" actions={<><a className="btn-ghost btn-sm" href={fileUrl(`/invoices/outstanding/statement.pdf?patient_id=${p.id}`)} target="_blank" rel="noreferrer"><Printer className="h-4 w-4" /> Statement</a><Link to={`/admin/billing/new?patient=${p.id}`} className="btn-primary btn-sm"><FilePlus2 className="h-4 w-4" /> New invoice</Link></>}>
+          <Card title="Billing history" bodyClass="p-0" actions={<>{isAdmin && <a className="btn-ghost btn-sm" href={fileUrl(`/invoices/outstanding/statement.pdf?patient_id=${p.id}`)} target="_blank" rel="noreferrer"><Printer className="h-4 w-4" /> Statement</a>}<Link to={`/admin/billing/new?patient=${p.id}`} className="btn-primary btn-sm"><FilePlus2 className="h-4 w-4" /> New invoice</Link></>}>
             {invoices.length ? (
               <div className="table-wrap">
                 <table className="tbl">
-                  <thead><tr><th>Invoice</th><th>Date</th><th>Due</th><th className="text-right">Total</th><th className="text-right">Paid</th><th className="text-right">Balance</th><th>Status</th><th /></tr></thead>
+                  <thead><tr><th>Invoice</th><th>Date</th><th className="text-right">Total</th><th className="text-right">Paid</th><th className="text-right">Balance</th><th>Status</th><th /></tr></thead>
                   <tbody>
                     {invoices.map((i) => (
                       <tr key={i.id} className="cursor-pointer" onClick={() => navigate(`/admin/billing/${i.id}`)}>
                         <td className="font-mono text-xs font-semibold text-brand-700">{i.invoice_number}</td>
                         <td>{fmtDate(i.invoice_date)}</td>
-                        <td>{fmtDate(i.due_date)}</td>
                         <td className="text-right">{inr(i.total, 2)}</td>
                         <td className="text-right text-emerald-700">{inr(i.amount_paid, 2)}</td>
                         <td className="text-right font-semibold text-rose-600">{inr(Math.max(0, i.total - i.amount_paid), 2)}</td>

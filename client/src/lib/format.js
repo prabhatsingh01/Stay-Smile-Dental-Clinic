@@ -48,6 +48,9 @@ export const METHOD_COLORS = {
   cash: '#16935f', upi: '#1677c9', debit_card: '#7c3aed', credit_card: '#db2777', online: '#f59e0b', bank_transfer: '#16a34a', other: '#64748b',
 };
 
+/** Appointments start every 10 minutes (09:00, 09:10, 09:20 ...). The server enforces the same interval. */
+export const APPOINTMENT_INTERVAL_MINUTES = 10;
+
 export const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 export const telHref = (phone) => `tel:${String(phone || '').replace(/[^\d+]/g, '')}`;

@@ -2,15 +2,26 @@ import { db } from '../db/index.js';
 import { getSetting } from './settings.js';
 import { today, nowTime, addDays, weekday, toMinutes, fromMinutes } from './time.js';
 
-/** All slot start times (HH:MM) for a date according to the configured hours. */
+/**
+ * Appointments start every 10 minutes (09:00, 09:10, 09:20 ...) everywhere: admin, staff, follow-ups and the website.
+ * Fixed since Update 5 (Dec 2026); the old "slot length" setting is no longer used.
+ */
+export const APPOINTMENT_INTERVAL_MINUTES = 10;
+
+/** True when an HH:MM time sits exactly on the 10-minute grid. */
+export const onInterval = (time) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(time)) && toMinutes(time) % APPOINTMENT_INTERVAL_MINUTES === 0;
+
+/** All slot start times (HH:MM) for a date according to the configured hours, every 10 minutes on the clock grid. */
 export function slotsForDate(hours, dateStr) {
   const day = hours.days?.[weekday(dateStr)];
   if (!day || !day.open) return { open: false, note: day?.note || 'Closed', slots: [] };
   if ((hours.closedDates || []).includes(dateStr)) return { open: false, note: 'The clinic is closed on this date.', slots: [] };
-  const step = Number(hours.slotMinutes) || 30;
+  const step = APPOINTMENT_INTERVAL_MINUTES;
   const slots = [];
   for (const s of day.sessions || []) {
-    for (let m = toMinutes(s.start); m + step <= toMinutes(s.end); m += step) slots.push(fromMinutes(m));
+    // A session starting off the grid (e.g. 10:05) starts its slots at the next 10-minute mark (10:10).
+    const first = Math.ceil(toMinutes(s.start) / step) * step;
+    for (let m = first; m + step <= toMinutes(s.end); m += step) slots.push(fromMinutes(m));
   }
   return { open: true, note: day.note || '', slots };
 }
@@ -20,6 +31,7 @@ export function slotsForDate(hours, dateStr) {
  * Returns an error message, or null when the slot is valid.
  */
 export async function validateSlot(dateStr, time, { allowPast = false, allowOffHours = false } = {}) {
+  if (!onInterval(time)) return `Appointment times must be on a ${APPOINTMENT_INTERVAL_MINUTES}-minute interval (for example 09:00, 09:10 or 09:20).`;
   const hours = await getSetting('hours');
   const t = today();
   if (!allowPast) {

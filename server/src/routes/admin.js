@@ -21,7 +21,8 @@ r.get('/settings', async (_req, res) => {
 
 const timeStr = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const hoursSchema = z.object({
-  slotMinutes: z.coerce.number().int().min(10).max(120),
+  // Always 10 minutes since Update 5; any value sent is replaced.
+  slotMinutes: z.any().transform(() => 10),
   maxDaysAhead: z.coerce.number().int().min(1).max(365),
   closedDates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).default([]),
   days: z.record(

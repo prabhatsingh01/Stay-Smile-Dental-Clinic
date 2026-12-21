@@ -191,6 +191,8 @@ test('treatments: next visit creates a follow-up appointment', async () => {
 });
 
 test('billing and payments: totals, partial, overpay guard, advance, refund, analytics', async () => {
+  // Update 5: treatment names on a bill come from the billing catalog (the dropdown), so add the ones this test bills.
+  for (const name of ['Root Canal Treatment', 'X-Ray']) await api('POST', '/billing-catalog', { kind: 'treatment', name });
   const inv = await api('POST', '/invoices', {
     patient_id: ids.p1,
     due_date: addDays(today(), 10),

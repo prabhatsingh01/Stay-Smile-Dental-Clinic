@@ -241,7 +241,7 @@ const REPORTS = {
   async outstanding(q) {
     const rows = await db.many(
       `SELECT x.*, x.total - x.amount_paid AS balance FROM (${INVOICE_AGG} WHERE i.status <> 'cancelled' ${q.patient_id ? 'AND i.patient_id = $1' : ''}) x
-       WHERE x.total - x.amount_paid > 0.009 ORDER BY x.due_date NULLS LAST, x.invoice_date`,
+       WHERE x.total - x.amount_paid > 0.009 ORDER BY x.invoice_date, x.id`,
       q.patient_id ? [Number(q.patient_id)] : [],
     );
     return [
@@ -254,7 +254,6 @@ const REPORTS = {
           { header: 'Mobile', key: 'mobile', width: 13 },
           { header: 'Invoice Number', key: 'invoice_number', width: 16 },
           { header: 'Invoice Date', key: 'invoice_date', type: 'date', width: 13 },
-          { header: 'Payment Due Date', key: 'due_date', type: 'date', width: 14 },
           { header: 'Total Bill', key: 'total', type: 'money', width: 14 },
           { header: 'Amount Paid', key: 'amount_paid', type: 'money', width: 14 },
           { header: 'Remaining Amount', key: 'balance', type: 'money', width: 15 },
@@ -277,6 +276,9 @@ r.get('/', (req, res) => res.json(Object.keys(REPORTS).filter((k) => req.user.ro
 r.get('/:type', async (req, res) => {
   const build = REPORTS[req.params.type];
   if (!build) throw httpError(404, 'Unknown report');
+  // Update 5: exporting data (Excel downloads) is for the admin only. Staff can still see the on-screen previews
+  // of the non-financial reports, but every export request from a staff account is refused here on the server.
+  if (req.query.format === 'xlsx' && req.user.role !== 'admin') throw httpError(403, 'Exports are available to the admin only.');
   // Staff may export one patient's own payment history, but never clinic-wide figures.
   const patientScoped = req.params.type === 'transactions' && req.query.patient_id && !req.query.ids;
   if (ADMIN_ONLY_REPORTS.has(req.params.type) && req.user.role !== 'admin' && !patientScoped) throw httpError(403, 'Financial reports are available to admins only.');

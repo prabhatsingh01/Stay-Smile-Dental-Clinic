@@ -25,18 +25,26 @@ export const itemDescription = (it) =>
   [it.tooth_number && `Tooth ${it.tooth_number}`, it.description, Number(it.discount) > 0 && `Line discount ${rs(it.discount)}`].filter(Boolean).join(' · ');
 /** Description cell of a medicine line. */
 export const medicineDescription = (m) => [m.instructions, m.dosage, m.frequency, m.duration].filter(Boolean).join(' · ');
-/** Section subtotals, grand subtotal and discount of an invoice (works for old and new invoices). */
+/**
+ * Totals of an invoice (works for old and new invoices). Since Update 5 the invoice shows one consolidated subtotal
+ * (treatments + medicines + other expenses) right after the Medicine section instead of one subtotal per section.
+ *   subtotal          = treatmentSubtotal + medicineSubtotal + otherExpensesSubtotal
+ *   discountableTotal = subtotal + additionalCharges - lineDiscounts   (the last two exist only on older invoices)
+ *   grandTotal        = discountableTotal - discountAmount             (the final payable amount, stored as invoices.total)
+ */
 export function invoiceTotals(inv) {
   const lineDiscounts = r2((inv.items || []).reduce((x, i) => x + Number(i.discount || 0), 0));
-  const treatment = r2(inv.subtotal);
-  const expenses = r2(inv.expense_total);
-  const medicines = r2(inv.medicine_total);
-  const additional = r2(inv.additional_charges);
-  const grand = r2(treatment + expenses + medicines + additional - lineDiscounts);
-  const discount = r2(Number(inv.discount_total || 0) - lineDiscounts);
+  const treatmentSubtotal = r2(inv.subtotal);
+  const otherExpensesSubtotal = r2(inv.expense_total);
+  const medicineSubtotal = r2(inv.medicine_total);
+  const additionalCharges = r2(inv.additional_charges);
+  const subtotal = r2(treatmentSubtotal + medicineSubtotal + otherExpensesSubtotal);
+  const discountableTotal = r2(subtotal + additionalCharges - lineDiscounts);
+  const discountAmount = r2(Number(inv.discount_total || 0) - lineDiscounts);
+  const grandTotal = r2(inv.total ?? discountableTotal - discountAmount);
   const v = Number(inv.discount_value || 0);
   const discountLabel = inv.discount_type === 'percent' ? `Discount (${v}%)` : inv.discount_type === 'fixed' ? 'Discount (fixed amount)' : 'Discount';
-  return { treatment, expenses, medicines, additional, lineDiscounts, grand, discount, discountLabel };
+  return { treatmentSubtotal, medicineSubtotal, otherExpensesSubtotal, additionalCharges, lineDiscounts, subtotal, discountableTotal, discountAmount, grandTotal, discountLabel };
 }
 const METHOD = { cash: 'Cash', upi: 'UPI', debit_card: 'Debit Card', credit_card: 'Credit Card', online: 'Online', bank_transfer: 'Bank Transfer', other: 'Other' };
 export const methodLabel = (m) => METHOD[m] || m;
@@ -149,11 +157,14 @@ function totals(doc, lines) {
   doc.x = M;
 }
 
+/** The consolidated subtotal bar under the Medicine section. */
 function sectionSubtotal(doc, label, value) {
-  ensureSpace(doc, 20);
-  const y = doc.y + 2;
-  doc.fillColor(INK).font('Helvetica-Bold').fontSize(8.5).text(`${label}: ${rs(value)}`, M, y, { width: W - 4, align: 'right' });
-  doc.y = y + 14;
+  ensureSpace(doc, 26);
+  const y = doc.y + 4;
+  doc.rect(M, y, W, 20).fill(SKY);
+  doc.fillColor(INK).font('Helvetica-Bold').fontSize(9).text(label, M + 6, y + 6, { width: W * 0.7 });
+  doc.fillColor(TEAL).text(rs(value), M + W * 0.7, y + 6, { width: W * 0.3 - 6, align: 'right' });
+  doc.y = y + 26;
   doc.x = M;
 }
 
@@ -219,12 +230,12 @@ export async function invoicePdf(res, inv, download) {
       ['Invoice date', formatDate(inv.invoice_date)],
       ['Dentist', inv.dentist_name || clinic.doctor],
       ['Treatment date', formatDate(inv.treatment_date)],
-      ['Payment due', formatDate(inv.due_date)],
       ['Status', inv.status.toUpperCase()],
     ],
     4,
   );
-  // Three sections with the same five columns: name | Description | Quantity | Rate/Unit | Total, each with its subtotal.
+  // Three sections with the same five columns: name | Description | Quantity | Rate/Unit | Total. No per-section
+  // subtotals: one consolidated subtotal follows the Medicine section.
   const cols = (first) => [
     { label: first, width: 0.27 },
     { label: 'Description', width: 0.33 },
@@ -235,25 +246,20 @@ export async function invoicePdf(res, inv, download) {
   const t = invoiceTotals(inv);
   section(doc, 'Treatment');
   table(doc, cols('Treatment'), (inv.items || []).map((it) => [it.treatment_name, itemDescription(it) || '-', qty(it.quantity), rs(it.rate), rs(it.amount)]), { emptyText: 'No treatment charges.' });
-  sectionSubtotal(doc, 'Treatment subtotal', t.treatment);
   section(doc, 'Other Expenses');
   table(doc, cols('Expense'), (inv.expenses || []).map((e) => [e.expense_name, e.description || '-', qty(e.quantity), rs(e.unit_price), rs(e.amount)]), { emptyText: 'No other expenses.' });
-  sectionSubtotal(doc, 'Other expenses subtotal', t.expenses);
   section(doc, 'Other Medicines');
   table(doc, cols('Medicines'), (inv.medications || []).map((m) => [m.medicine_name, medicineDescription(m) || '-', qty(m.quantity ?? 1), rs(m.unit_price), rs(m.amount)]), { emptyText: 'No medicines.' });
-  sectionSubtotal(doc, 'Other medicines subtotal', t.medicines);
+  sectionSubtotal(doc, 'Subtotal (treatments + medicines + other expenses)', t.subtotal);
 
   const paid = Number(inv.amount_paid || 0);
   const balance = Math.max(0, inv.total - paid);
   totals(doc, [
-    ['Treatment subtotal', rs(t.treatment)],
-    ['Other expenses subtotal', rs(t.expenses)],
-    ['Other medicines subtotal', rs(t.medicines)],
-    ...(t.additional ? [['Additional charges', rs(t.additional)]] : []),
+    ['Subtotal', rs(t.subtotal)],
+    ...(t.additionalCharges ? [['Additional charges', rs(t.additionalCharges)]] : []),
     ...(t.lineDiscounts ? [['Line discounts', `- ${rs(t.lineDiscounts)}`]] : []),
-    ['Subtotal', rs(t.grand), 'soft'],
-    [t.discountLabel, `- ${rs(t.discount)}`],
-    ['Final payable amount', rs(inv.total), true],
+    [t.discountLabel, `- ${rs(t.discountAmount)}`],
+    ['Final payable amount', rs(t.grandTotal), true],
     ['Amount received', rs(paid)],
     ['Outstanding balance', rs(balance), true],
   ]);
@@ -441,17 +447,15 @@ export async function outstandingStatementPdf(res, rows, { patient } = {}, downl
     [
       { label: 'Invoice', width: 0.14 },
       ...(patient ? [] : [{ label: 'Patient', width: 0.2 }]),
-      { label: 'Invoice date', width: 0.13 },
-      { label: 'Due date', width: 0.13 },
-      { label: 'Total', width: patient ? 0.2 : 0.13, align: 'right' },
-      { label: 'Paid', width: patient ? 0.2 : 0.13, align: 'right' },
-      { label: 'Balance', width: patient ? 0.2 : 0.14, align: 'right' },
+      { label: 'Invoice date', width: patient ? 0.2 : 0.14 },
+      { label: 'Total', width: patient ? 0.22 : 0.17, align: 'right' },
+      { label: 'Paid', width: patient ? 0.22 : 0.17, align: 'right' },
+      { label: 'Balance', width: patient ? 0.22 : 0.18, align: 'right' },
     ],
     rows.map((r) => [
       r.invoice_number,
       ...(patient ? [] : [`${r.patient_name}\n${r.patient_code} · ${r.mobile}`]),
       formatDate(r.invoice_date),
-      formatDate(r.due_date),
       rs(r.total),
       rs(r.amount_paid),
       rs(r.total - r.amount_paid),

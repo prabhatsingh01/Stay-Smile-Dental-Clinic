@@ -175,6 +175,8 @@ test('H. Check-up bill with three sections, percentage discount checked on the s
   const p = await api('POST', '/patients', { full_name: 'Discount Test', mobile: '9810099999', age: 40 });
   assert.equal(p.status, 201);
   ids.p = p.data.id;
+  // Update 5: treatment names come from the billing catalog; 'Check-up' is in it from the start, 'Scaling' is added here.
+  await api('POST', '/billing-catalog', { kind: 'treatment', name: 'Scaling' });
   const inv = await api('POST', '/invoices', {
     patient_id: ids.p,
     items: [{ treatment_name: 'Check-up', description: 'Routine examination', quantity: 1, rate: 500 }, { treatment_name: 'Scaling', quantity: 2, rate: 450.5 }],

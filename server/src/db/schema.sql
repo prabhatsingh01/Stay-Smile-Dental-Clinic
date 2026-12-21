@@ -406,3 +406,23 @@ CREATE TABLE IF NOT EXISTS contact_replies (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_contact_replies_msg ON contact_replies (message_id, id);
+
+-- ============================================================================
+-- Update 5 (Dec 2026): billing catalog for the Treatment and Other Expenses dropdowns on bills. Additive and safe to re-run.
+-- ============================================================================
+
+-- The treatments and other expenses that can be chosen on a bill, with a default description and rate per unit.
+-- Admin manages the list (Settings > Billing items); admin and staff pick from it when billing.
+-- Items are deactivated rather than deleted, so old invoices keep their names. Names are unique per kind (any case).
+CREATE TABLE IF NOT EXISTS billing_catalog (
+  id          SERIAL PRIMARY KEY,
+  kind        TEXT NOT NULL CHECK (kind IN ('treatment','expense')),
+  name        TEXT NOT NULL,
+  description TEXT,
+  rate        NUMERIC(12,2) CHECK (rate IS NULL OR rate >= 0),
+  active      BOOLEAN NOT NULL DEFAULT TRUE,
+  created_by  INT REFERENCES users(id) ON DELETE SET NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_billing_catalog_name ON billing_catalog (kind, lower(name));

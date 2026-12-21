@@ -119,7 +119,8 @@ function WebsiteLink({ className, children, title }) {
 function Sidebar({ collapsed, mobileOpen, onClose }) {
   const { isAdmin } = useAuth();
   // Staff see payments and collections, not clinic-wide analytics (the API enforces this too).
-  const menu = MENU.map((m) => (m.to === '/admin/payments' && !isAdmin ? { ...m, label: 'Payments & Collections' } : m));
+  // Staff have no export options (Update 5), so their menu says "Reports" rather than "Reports & Export".
+  const menu = MENU.map((m) => (m.to === '/admin/payments' && !isAdmin ? { ...m, label: 'Payments & Collections' } : m.to === '/admin/reports' && !isAdmin ? { ...m, label: 'Reports' } : m));
   // New (unanswered) Contact Us enquiries, refreshed every minute.
   const { data: enq } = useApi('/enquiries/summary', { interval: 60000 });
   const badges = { enquiries: enq?.new || 0 };

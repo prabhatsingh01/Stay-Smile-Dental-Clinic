@@ -4,6 +4,7 @@ import { FileSpreadsheet, Eye, FileText } from 'lucide-react';
 import { api, fileUrl, qs } from '../../lib/api.js';
 import { addDays, fmtDate, inr, todayStr } from '../../lib/format.js';
 import { Card, Empty, ErrorBox, Loading, PageHeader, downloadFile } from '../../components/admin/ui.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
 
 const REPORTS = [
   { key: 'patients', label: 'Patient records', group: 'Patients', desc: 'Full patient list with balances', noRange: true },
@@ -38,6 +39,8 @@ function cell(v, type) {
 }
 
 export default function Reports() {
+  // Staff can preview reports on screen; downloading (Excel or PDF) is for the admin only, and the API enforces it.
+  const { isAdmin } = useAuth();
   const [type, setType] = useState('appointments');
   const [range, setRange] = useState({ from: addDays(todayStr(), -29), to: todayStr() });
   const [preview, setPreview] = useState(null);
@@ -64,7 +67,7 @@ export default function Reports() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Reports & Export Centre" subtitle="Preview any report, then download it as a formatted Excel workbook" />
+      <PageHeader title={isAdmin ? 'Reports & Export Centre' : 'Reports'} subtitle={isAdmin ? 'Preview any report, then download it as a formatted Excel workbook' : 'Preview reports on screen'} />
       <div className="grid gap-6 lg:grid-cols-[300px_1fr]">
         <Card title="Choose a report" bodyClass="p-2">
           {groups.map((g) => (
@@ -107,8 +110,8 @@ export default function Reports() {
             )}
             <div className="mt-5 flex flex-wrap gap-2">
               <button type="button" className="btn-secondary" onClick={load} disabled={loading}><Eye className="h-4 w-4" /> Preview</button>
-              <button type="button" className="btn-primary" onClick={() => downloadFile(fileUrl(`/reports/${type}${qs({ ...params, format: 'xlsx' })}`))}><FileSpreadsheet className="h-4 w-4" /> Download Excel</button>
-              {type === 'outstanding' && (
+              {isAdmin && <button type="button" className="btn-primary" onClick={() => downloadFile(fileUrl(`/reports/${type}${qs({ ...params, format: 'xlsx' })}`))}><FileSpreadsheet className="h-4 w-4" /> Download Excel</button>}
+              {isAdmin && type === 'outstanding' && (
                 <a className="btn-secondary" href={fileUrl('/invoices/outstanding/statement.pdf')} target="_blank" rel="noreferrer"><FileText className="h-4 w-4" /> Outstanding statement PDF</a>
               )}
             </div>

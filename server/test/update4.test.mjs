@@ -273,6 +273,7 @@ test('J. billing lines keep long names and descriptions exactly, and the invoice
   const p = await api('POST', '/patients', { full_name: 'Bill Test', mobile: '9898989898', age: 40, gender: 'male' });
   assert.equal(p.status, 201, JSON.stringify(p.data));
   const longName = 'Root Canal Treatment with Post and Core Build-up and Ceramic Crown (Lower Right First Molar)';
+  for (const name of [longName, 'Scaling']) await api('POST', '/billing-catalog', { kind: 'treatment', name });
   const longDesc = 'Three sittings. Includes rotary endodontics, temporary filling between visits, final obturation and a zirconia crown with a five-year warranty.';
   const inv = await api('POST', '/invoices', {
     patient_id: p.data.id,
@@ -306,6 +307,8 @@ test('J. billing lines keep long names and descriptions exactly, and the invoice
 
 test('K. the signature block never splits across pages', async () => {
   const p = await api('POST', '/patients', { full_name: 'Many Lines', mobile: '9797979797', age: 30, gender: 'female' });
+  // Update 5: line names must come from the billing catalog.
+  for (let i = 1; i <= 22; i++) await api('POST', '/billing-catalog', { kind: 'treatment', name: `Treatment line ${i}` });
   // Enough lines to push the signature near the bottom of a page
   for (const count of [14, 16, 18, 20, 22]) {
     const items = Array.from({ length: count }, (_, i) => ({ treatment_name: `Treatment line ${i + 1}`, description: 'Description', quantity: 1, rate: 100 }));

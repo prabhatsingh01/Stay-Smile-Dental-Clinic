@@ -5,6 +5,8 @@ import { api, fileUrl, qs } from '../../lib/api.js';
 import { useApi, useDebounced } from '../../lib/hooks.js';
 import { DAY_NAMES, addDays, fmtDate, fmtTime, todayStr, weekdayOf } from '../../lib/format.js';
 import { useSettings } from '../../context/SettingsContext.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
+import { APPOINTMENT_INTERVAL_MINUTES } from '../../lib/format.js';
 import { Badge, Empty, ErrorBox, Loading, PageHeader, Pagination, SearchBox, StatusBadge, Tabs, TrackingBadge } from '../../components/admin/ui.jsx';
 import { AppointmentActionsModal, NewAppointmentModal } from '../../components/admin/modals.jsx';
 
@@ -23,6 +25,7 @@ export default function Appointments({ forcedView }) {
   const [params, setParams] = useSearchParams();
   const view = forcedView || params.get('view') || 'all';
   const { settings } = useSettings();
+  const { isAdmin } = useAuth();
   const [search, setSearch] = useState('');
   const [f, setF] = useState({ status: '', from: '', to: '', doctor: '' });
   const [page, setPage] = useState(1);
@@ -47,7 +50,8 @@ export default function Appointments({ forcedView }) {
         actions={
           <>
             <Link to="/admin/calendar" className="btn-secondary btn-sm"><CalendarDays className="h-4 w-4" /> Calendar</Link>
-            <a className="btn-secondary btn-sm" href={fileUrl(`/reports/${exportType}${qs({ format: 'xlsx', from: f.from || addDays(todayStr(), -365), to: f.to || addDays(todayStr(), 365) })}`)}><FileSpreadsheet className="h-4 w-4" /> Export</a>
+            {/* Export is admin-only (the API refuses staff too). */}
+            {isAdmin && <a className="btn-secondary btn-sm" href={fileUrl(`/reports/${exportType}${qs({ format: 'xlsx', from: f.from || addDays(todayStr(), -365), to: f.to || addDays(todayStr(), 365) })}`)}><FileSpreadsheet className="h-4 w-4" /> Export</a>}
             <button type="button" className="btn-primary btn-sm" onClick={() => setNewOpen(true)}><CalendarPlus className="h-4 w-4" /> Book appointment</button>
           </>
         }
@@ -158,12 +162,12 @@ export function CalendarView() {
   const daySlots = useMemo(() => {
     const day = settings.hours.days[weekdayOf(cursor)];
     if (!day?.open) return [];
-    const stepMin = settings.hours.slotMinutes || 30;
+    const stepMin = APPOINTMENT_INTERVAL_MINUTES;
     const out = [];
     day.sessions.forEach((s) => {
       const [sh, sm] = s.start.split(':').map(Number);
       const [eh, em] = s.end.split(':').map(Number);
-      for (let m = sh * 60 + sm; m + stepMin <= eh * 60 + em; m += stepMin) out.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
+      for (let m = Math.ceil((sh * 60 + sm) / stepMin) * stepMin; m + stepMin <= eh * 60 + em; m += stepMin) out.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
     });
     return out;
   }, [cursor, settings.hours]);
@@ -179,8 +183,8 @@ export function CalendarView() {
             <button type="button" className="btn-ghost btn-sm" onClick={() => step(1)} aria-label="Next"><ChevronRight className="h-4 w-4" /></button>
           </div>
           <h2 className="font-display font-bold">{title}</h2>
-          <div className="flex w-full min-w-0 items-center gap-2 sm:ml-auto sm:w-auto">
-            <select className="input min-w-0 flex-1 py-1.5 sm:w-auto sm:flex-none" value={doctor} onChange={(e) => setDoctor(e.target.value)} aria-label="Dentist">
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:ml-auto sm:w-auto sm:flex-nowrap">
+            <select className="input w-full min-w-0 py-1.5 sm:w-auto" value={doctor} onChange={(e) => setDoctor(e.target.value)} aria-label="Dentist">
               <option value="">All dentists</option>
               {settings.doctors.map((d) => <option key={d}>{d}</option>)}
             </select>
@@ -195,9 +199,11 @@ export function CalendarView() {
               const list = byDate[d] || [];
               const inMonth = d.slice(0, 7) === cursor.slice(0, 7);
               return (
-                <div key={d} onClick={() => d >= t && setNewDate(d)} className={`min-h-[110px] cursor-pointer border-b border-r border-slate-100 p-1.5 transition hover:bg-brand-50/30 ${inMonth ? '' : 'bg-slate-50/60 text-slate-400'}`}>
+                <div key={d} onClick={() => d >= t && setNewDate(d)} className={`min-h-[64px] cursor-pointer border-b border-r md:min-h-[110px] border-slate-100 p-1.5 transition hover:bg-brand-50/30 ${inMonth ? '' : 'bg-slate-50/60 text-slate-400'}`}>
                   <button type="button" onClick={(e) => { e.stopPropagation(); setCursor(d); setMode('day'); }} className={`mb-1 grid h-6 w-6 place-items-center rounded-full text-xs font-bold ${d === t ? 'bg-brand-700 text-white' : 'hover:bg-slate-100'}`}>{Number(d.slice(8))}</button>
-                  <div className="space-y-1">
+                  {/* Phones: a count instead of name chips, which do not fit in a seventh of the screen. It opens the day view. */}
+                  {list.length > 0 && <button type="button" onClick={(e) => { e.stopPropagation(); setCursor(d); setMode('day'); }} className="block w-full rounded-md bg-brand-100 py-0.5 text-center text-[11px] font-bold text-brand-800 md:hidden" aria-label={`${list.length} appointments`}>{list.length}</button>}
+                  <div className="hidden space-y-1 md:block">
                     {list.slice(0, 3).map((a) => <Chip key={a.id} a={a} />)}
                     {list.length > 3 && <button type="button" onClick={(e) => { e.stopPropagation(); setCursor(d); setMode('day'); }} className="text-[11px] font-semibold text-brand-700">+{list.length - 3} more</button>}
                   </div>
@@ -212,7 +218,7 @@ export function CalendarView() {
               const list = byDate[d] || [];
               const day = settings.hours.days[weekdayOf(d)];
               return (
-                <div key={d} className="min-h-[260px] p-2" onClick={() => d >= t && day?.open && setNewDate(d)}>
+                <div key={d} className="p-2 md:min-h-[260px]" onClick={() => d >= t && day?.open && setNewDate(d)}>
                   <button type="button" onClick={(e) => { e.stopPropagation(); setCursor(d); setMode('day'); }} className={`mb-2 w-full rounded-xl px-2 py-1.5 text-left ${d === t ? 'bg-brand-700 text-white' : 'bg-slate-50'}`}>
                     <span className="block text-[11px] font-semibold uppercase opacity-80">{DAY_NAMES[weekdayOf(d)].slice(0, 3)}</span>
                     <span className="font-display text-lg font-bold">{Number(d.slice(8))}</span>
@@ -232,8 +238,8 @@ export function CalendarView() {
                 const list = (byDate[cursor] || []).filter((a) => a.appointment_time === s);
                 const free = !list.some((a) => ['pending', 'scheduled', 'confirmed', 'follow_up'].includes(a.status));
                 return (
-                  <div key={s} className="flex items-center gap-4 py-2">
-                    <span className="w-20 shrink-0 text-sm font-semibold text-slate-500">{fmtTime(s)}</span>
+                  <div key={s} className="flex items-center gap-2 py-2 sm:gap-4">
+                    <span className="w-16 shrink-0 sm:w-20 text-sm font-semibold text-slate-500">{fmtTime(s)}</span>
                     <div className="flex flex-1 flex-wrap gap-2">
                       {list.map((a) => (
                         <button key={a.id} type="button" onClick={() => setActive(a)} className={`rounded-xl border-l-4 px-3 py-2 text-left text-sm ${STATUS_BG[a.status] || ''}`}>

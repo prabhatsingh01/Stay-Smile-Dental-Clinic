@@ -12,6 +12,7 @@ import { today, formatDate } from '../services/time.js';
 import { str, optStr, optDate, money, PAYMENT_METHODS, pageQuery } from './schemas.js';
 import { medicationSchema, resolvePatient } from './treatments.js';
 import { recordPayment } from './payments.js';
+import { canonicalBillNames } from '../services/catalog.js';
 
 const r = Router();
 const round = (n) => Math.round(n * 100) / 100;
@@ -52,7 +53,8 @@ const invoiceSchema = z.object({
   invoice_date: optDate,
   dentist_name: optStr(100),
   treatment_date: optDate,
-  due_date: optDate,
+  // The Payment Due Date was removed from invoices in Update 5 (Dec 2026). A due_date sent by an older client is ignored;
+  // values already stored on older invoices are kept in the database but no longer shown.
   additional_charges: money.default(0),
   notes: optStr(2000),
   items: z.array(itemSchema).max(100).default([]),
@@ -214,15 +216,16 @@ r.get('/', async (req, res) => {
   const inner = `${INVOICE_AGG} ${where.length ? `WHERE ${where.join(' AND ')}` : ''}`;
   const outer = req.query.outstanding === '1' ? `WHERE x.status <> 'cancelled' AND x.total - x.amount_paid > 0.009` : '';
   const total = await db.one(`SELECT COUNT(*)::int AS n, COALESCE(SUM(x.total - x.amount_paid),0) AS bal FROM (${inner}) x ${outer}`, params);
-  const rows = await db.many(`SELECT x.*, x.total - x.amount_paid AS balance FROM (${inner}) x ${outer} ORDER BY ${req.query.outstanding === '1' ? 'x.due_date ASC NULLS LAST, x.invoice_date' : 'x.invoice_date DESC, x.id DESC'} LIMIT ${limit} OFFSET ${offset}`, params);
+  const rows = await db.many(`SELECT x.*, x.total - x.amount_paid AS balance FROM (${inner}) x ${outer} ORDER BY ${req.query.outstanding === '1' ? 'x.invoice_date ASC, x.id ASC' : 'x.invoice_date DESC, x.id DESC'} LIMIT ${limit} OFFSET ${offset}`, params);
   res.json({ rows, total: total.n, totalBalance: total.bal, page, limit });
 });
 
 // Printable statement of every unpaid invoice (optionally for one patient).
-r.get('/outstanding/statement.pdf', async (req, res) => {
+// Admin only since Update 5: staff accounts have no export options, and the API refuses them too.
+r.get('/outstanding/statement.pdf', requireRole('admin'), async (req, res) => {
   const pid = req.query.patient_id ? Number(req.query.patient_id) : null;
   const rows = await db.many(
-    `SELECT * FROM (${INVOICE_AGG} WHERE i.status <> 'cancelled' AND ($1::int IS NULL OR i.patient_id = $1)) x WHERE x.total - x.amount_paid > 0.009 ORDER BY x.due_date NULLS LAST, x.invoice_date`,
+    `SELECT * FROM (${INVOICE_AGG} WHERE i.status <> 'cancelled' AND ($1::int IS NULL OR i.patient_id = $1)) x WHERE x.total - x.amount_paid > 0.009 ORDER BY x.invoice_date, x.id`,
     [pid],
   );
   const patient = pid ? await db.one('SELECT * FROM patients WHERE id = $1', [pid]) : null;
@@ -243,15 +246,16 @@ r.post('/', validate(invoiceSchema), async (req, res) => {
   }
   const patient = await resolvePatient(b);
   const invoiceDate = b.invoice_date || today();
-  if (b.due_date && b.due_date < invoiceDate) throw httpError(400, 'The payment due date cannot be before the invoice date.', { fields: { due_date: 'Must be on or after the invoice date' } });
 
   const id = await db.tx(async (q) => {
+    // Treatment and expense names must come from the billing catalog (the dropdowns); stored in the catalog's spelling.
+    Object.assign(b, await canonicalBillNames(q, b));
     const c = await compute(q, b, patient.id);
     const number = await nextId(q, 'invoice');
     const { rows } = await q.query(
-      `INSERT INTO invoices (invoice_number, patient_id, invoice_date, dentist_name, treatment_date, due_date, subtotal, discount_total, additional_charges, expense_total, medicine_total, total, notes, created_by, client_ref, discount_type, discount_value)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
-      [number, patient.id, invoiceDate, b.dentist_name, b.treatment_date, b.due_date, c.subtotal, c.discount_total, b.additional_charges, c.expense_total, c.medicine_total, c.total, b.notes, req.user.id, b.client_ref || null, c.discount_type, c.discount_value],
+      `INSERT INTO invoices (invoice_number, patient_id, invoice_date, dentist_name, treatment_date, subtotal, discount_total, additional_charges, expense_total, medicine_total, total, notes, created_by, client_ref, discount_type, discount_value)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
+      [number, patient.id, invoiceDate, b.dentist_name, b.treatment_date, c.subtotal, c.discount_total, b.additional_charges, c.expense_total, c.medicine_total, c.total, b.notes, req.user.id, b.client_ref || null, c.discount_type, c.discount_value],
     );
     const invoiceId = rows[0].id;
     await writeChildren(q, invoiceId, patient.id, c, invoiceDate);
@@ -287,16 +291,17 @@ r.put('/:id', validate(invoiceSchema.omit({ payment: true, apply_advance: true, 
   const patient = await resolvePatient(b);
   if (patient.id !== current.patient_id && current.payments.length) throw httpError(400, 'The patient cannot be changed after payments have been recorded.');
   const invoiceDate = b.invoice_date || current.invoice_date;
-  if (b.due_date && b.due_date < invoiceDate) throw httpError(400, 'The payment due date cannot be before the invoice date.', { fields: { due_date: 'Must be on or after the invoice date' } });
   await db.tx(async (q) => {
     // Release this invoice's own treatment links first, so they can be re-linked by the edited lines.
     await q.query('DELETE FROM invoice_items WHERE invoice_id = $1', [id]);
+    // Names already on this invoice stay allowed, so an older bill can be edited after a catalog item changes.
+    Object.assign(b, await canonicalBillNames(q, b, { items: current.items.filter((i) => !i.treatment_id).map((i) => i.treatment_name), expenses: current.expenses.map((e) => e.expense_name) }));
     const c = await compute(q, b, patient.id, id);
     if (c.total + 0.001 < current.amount_paid) throw httpError(400, `The new total (${rs(c.total)}) is less than the ${rs(current.amount_paid)} already paid. Reverse a payment first.`);
     await q.query(
-      `UPDATE invoices SET patient_id = $1, invoice_date = $2, dentist_name = $3, treatment_date = $4, due_date = $5, subtotal = $6, discount_total = $7,
-         additional_charges = $8, expense_total = $9, medicine_total = $10, total = $11, notes = $12, discount_type = $14, discount_value = $15 WHERE id = $13`,
-      [patient.id, invoiceDate, b.dentist_name, b.treatment_date, b.due_date, c.subtotal, c.discount_total, b.additional_charges, c.expense_total, c.medicine_total, c.total, b.notes, id, c.discount_type, c.discount_value],
+      `UPDATE invoices SET patient_id = $1, invoice_date = $2, dentist_name = $3, treatment_date = $4, subtotal = $5, discount_total = $6,
+         additional_charges = $7, expense_total = $8, medicine_total = $9, total = $10, notes = $11, discount_type = $13, discount_value = $14 WHERE id = $12`,
+      [patient.id, invoiceDate, b.dentist_name, b.treatment_date, c.subtotal, c.discount_total, b.additional_charges, c.expense_total, c.medicine_total, c.total, b.notes, id, c.discount_type, c.discount_value],
     );
     await q.query('DELETE FROM invoice_expenses WHERE invoice_id = $1', [id]);
     await q.query('DELETE FROM medications WHERE invoice_id = $1', [id]);

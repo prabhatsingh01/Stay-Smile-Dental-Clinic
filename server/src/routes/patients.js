@@ -172,7 +172,8 @@ r.delete('/:id', requireRole('admin'), async (req, res) => {
   res.json({ ok: true });
 });
 
-r.get('/:id/record.pdf', async (req, res) => {
+// Full patient record export (PDF): admin only since Update 5. Staff see the record on screen only.
+r.get('/:id/record.pdf', requireRole('admin'), async (req, res) => {
   const id = Number(req.params.id);
   const p = await db.one(`SELECT x.*, x.total_billed - x.total_paid AS outstanding FROM (${PATIENT_AGG} WHERE p.id = $2) x`, [today(), id]);
   if (!p) throw httpError(404, 'Patient not found');

@@ -3,7 +3,7 @@ import { Navigate, useSearchParams } from 'react-router-dom';
 import { Download, Plus, RefreshCw, Save, Trash2, Upload, Send, ShieldCheck, Star, X } from 'lucide-react';
 import { api, fileUrl } from '../../lib/api.js';
 import { useApi } from '../../lib/hooks.js';
-import { cap, DAY_NAMES, fmtDate, fmtDateTime } from '../../lib/format.js';
+import { cap, DAY_NAMES, fmtDate, fmtDateTime, inr } from '../../lib/format.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useSettings } from '../../context/SettingsContext.jsx';
 import { GALLERY_CATEGORIES } from '../../data/content.js';
@@ -14,6 +14,7 @@ const ALL_TABS = [
   { key: 'clinic', label: 'Clinic info', admin: true },
   { key: 'hours', label: 'Working hours', admin: true },
   { key: 'doctor', label: 'Doctor profile', admin: true },
+  { key: 'billing', label: 'Billing items', admin: true },
   { key: 'gallery', label: 'Gallery' },
   { key: 'testimonials', label: 'Testimonials' },
   { key: 'sms', label: 'SMS', admin: true },
@@ -50,6 +51,7 @@ export default function Settings() {
           {tab === 'clinic' && <ClinicTab initial={all.data.clinic} onSaved={all.reload} />}
           {tab === 'hours' && <HoursTab initial={all.data.hours} onSaved={all.reload} />}
           {tab === 'doctor' && <DoctorTab initial={all.data.doctor} doctors={all.data.doctors} onSaved={all.reload} />}
+          {tab === 'billing' && <BillingCatalogTab />}
           {tab === 'gallery' && <GalleryTab />}
           {tab === 'testimonials' && <TestimonialsTab />}
           {tab === 'sms' && <SmsTab initial={all.data.sms} meta={all.data._meta} onSaved={all.reload} />}
@@ -196,7 +198,10 @@ function HoursTab({ initial, onSaved }) {
         })}
       </div>
       <div className="mt-6 grid gap-4 md:grid-cols-2">
-        <Input label="Appointment slot length (minutes)" type="number" min="10" max="120" value={h.slotMinutes} onChange={(e) => setH({ ...h, slotMinutes: Number(e.target.value) })} />
+        <div>
+          <span className="label">Appointment interval</span>
+          <p className="rounded-lg border border-line bg-page px-3.5 py-2.5 text-sm text-ink-soft">Every 10 minutes (09:00, 09:10, 09:20 …). Fixed for admin, staff and the website.</p>
+        </div>
         <Input label="How many days ahead patients can book" type="number" min="1" max="365" value={h.maxDaysAhead} onChange={(e) => setH({ ...h, maxDaysAhead: Number(e.target.value) })} />
       </div>
       <h3 className="mt-6 font-display text-base font-bold">Holidays and closed dates</h3>
@@ -801,6 +806,116 @@ function SessionsTab() {
       )}
       {data && <Pagination page={page} limit={25} total={data.total} onPage={setPage} />}
       {dialog}
+    </Card>
+  );
+}
+
+/* ---------------- Billing items (catalog for the billing dropdowns) ---------------- */
+const BLANK_ITEM = { id: null, kind: 'treatment', name: '', description: '', rate: '', active: true };
+
+/**
+ * The treatments and other expenses offered in the dropdowns of the billing form. Admin only.
+ * Items are deactivated instead of deleted, so names on older invoices stay as they are.
+ */
+function BillingCatalogTab() {
+  const toast = useToast();
+  const [kind, setKind] = useState('treatment');
+  const [search, setSearch] = useState('');
+  const { data, error, loading, reload } = useApi('/billing-catalog?all=1');
+  const [edit, setEdit] = useState(null);
+  const [errors, setErrors] = useState({});
+  const [busy, setBusy] = useState(false);
+  const rows = (data || []).filter((r) => r.kind === kind && (!search.trim() || r.name.toLowerCase().includes(search.trim().toLowerCase())));
+  const open = (row) => {
+    setErrors({});
+    setEdit(row ? { ...row, description: row.description || '', rate: row.rate == null ? '' : row.rate } : { ...BLANK_ITEM, kind });
+  };
+  const save = async () => {
+    setBusy(true);
+    setErrors({});
+    try {
+      const body = { name: edit.name, description: edit.description, rate: edit.rate === '' ? null : edit.rate, active: edit.active };
+      if (edit.id) await api.put(`/billing-catalog/${edit.id}`, body);
+      else await api.post('/billing-catalog', { ...body, kind: edit.kind });
+      toast(edit.id ? 'Item updated' : 'Item added');
+      setEdit(null);
+      reload(true);
+    } catch (e) {
+      setErrors({ ...e.fields, _: e.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const toggle = async (row) => {
+    try {
+      await api.put(`/billing-catalog/${row.id}`, { name: row.name, description: row.description, rate: row.rate, active: !row.active });
+      toast(row.active ? 'Item hidden from the dropdown' : 'Item shown in the dropdown again');
+      reload(true);
+    } catch (e) {
+      toast(e.message, 'error');
+    }
+  };
+  const label = kind === 'treatment' ? 'treatment' : 'expense';
+  return (
+    <Card
+      title="Billing items"
+      bodyClass="p-0"
+      actions={<button type="button" className="btn-primary btn-sm" onClick={() => open(null)}><Plus className="h-4 w-4" /> Add {label}</button>}
+    >
+      <p className="border-b border-line px-5 py-3 text-sm text-slate-600">These lists fill the Treatment and Other Expenses dropdowns on bills, for admin and staff. Choosing an item fills in its description and rate per unit; the quantity can still be changed on the bill. Hidden items stay on older bills.</p>
+      <div className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3">
+        <div className="flex gap-1">
+          {[['treatment', 'Treatments'], ['expense', 'Other expenses']].map(([k, l]) => (
+            <button key={k} type="button" onClick={() => setKind(k)} className={`rounded-xl px-3.5 py-1.5 text-sm font-semibold ${kind === k ? 'bg-brand-700 text-white' : 'border border-line bg-white text-ink-soft hover:bg-brand-50'}`}>{l}</button>
+          ))}
+        </div>
+        <input className="input w-full py-1.5 sm:ml-auto sm:w-64" placeholder={`Search ${label}s`} value={search} onChange={(e) => setSearch(e.target.value)} aria-label={`Search ${label}s`} />
+      </div>
+      <ErrorBox error={error} onRetry={reload} />
+      {loading && !data ? (
+        <Loading />
+      ) : rows.length === 0 ? (
+        <Empty title={search ? 'Nothing matches the search' : `No ${label}s yet`} text={`Add the ${label}s the clinic bills for.`} />
+      ) : (
+        <div className="table-wrap">
+          <table className="tbl">
+            <thead><tr><th>Name</th><th>Description</th><th className="text-right">Rate/Unit</th><th>Status</th><th className="text-right">Actions</th></tr></thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.id} className={r.active ? '' : 'opacity-60'}>
+                  <td className="whitespace-normal break-words font-semibold text-ink">{r.name}</td>
+                  <td className="whitespace-normal break-words text-xs text-slate-600">{r.description || '—'}</td>
+                  <td className="text-right tabular-nums">{r.rate == null ? <span className="text-slate-400">Enter on bill</span> : inr(r.rate, 2)}</td>
+                  <td>{r.active ? <Badge tone="green">In dropdown</Badge> : <Badge tone="gray">Hidden</Badge>}</td>
+                  <td className="text-right">
+                    <div className="flex justify-end gap-1">
+                      <button type="button" className="btn-ghost btn-sm" onClick={() => open(r)}>Edit</button>
+                      <button type="button" className="btn-ghost btn-sm" onClick={() => toggle(r)}>{r.active ? 'Hide' : 'Show'}</button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <Modal
+        open={!!edit}
+        onClose={() => setEdit(null)}
+        title={edit?.id ? `Edit ${edit.kind === 'treatment' ? 'treatment' : 'expense'}` : `Add ${label}`}
+        size="sm"
+        footer={<><button type="button" className="btn-ghost" onClick={() => setEdit(null)}>Cancel</button><button type="button" className="btn-primary" disabled={busy} onClick={save}><Save className="h-4 w-4" /> {busy ? 'Saving…' : 'Save'}</button></>}
+      >
+        {edit && (
+          <div className="space-y-4">
+            <Input label="Name" required value={edit.name} maxLength={150} onChange={(e) => setEdit({ ...edit, name: e.target.value })} error={errors.name} />
+            <Textarea label="Description (filled in on the bill, can be changed there)" value={edit.description} maxLength={500} onChange={(e) => setEdit({ ...edit, description: e.target.value })} error={errors.description} />
+            <Input label="Rate per unit (₹)" type="number" inputMode="decimal" min="0" step="0.01" value={edit.rate} onChange={(e) => setEdit({ ...edit, rate: e.target.value })} error={errors.rate} hint="Leave empty if the rate differs each time; it is then entered on the bill." />
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4" checked={edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked })} /> Show in the billing dropdown</label>
+            {errors._ && <p className="rounded-lg bg-danger-light px-3 py-2 text-sm text-danger" role="alert">{errors._}</p>}
+          </div>
+        )}
+      </Modal>
     </Card>
   );
 }
