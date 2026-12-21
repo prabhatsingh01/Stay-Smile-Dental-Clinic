@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { ArrowUp, CalendarPlus, Clock, MapPin, Menu, MessageCircle, Phone, ShieldCheck, UserCog, Users, X } from 'lucide-react';
+import { ArrowUp, CalendarPlus, Clock, MapPin, Menu, MessageCircle, Phone, ShieldCheck, X } from 'lucide-react';
 import { useSettings } from '../../context/SettingsContext.jsx';
 import { clinicPhones, telHref, waHref, mapLink, fmtTime, todayStr, weekdayOf } from '../../lib/format.js';
 import { TREATMENTS } from '../../data/content.js';
@@ -72,13 +72,6 @@ function Navbar() {
                 {n.label}
               </NavLink>
             ))}
-            <span className="mx-2 h-5 w-px bg-slate-200" />
-            <NavLink to="/admin/login" className={linkCls}>
-              Admin
-            </NavLink>
-            <NavLink to="/staff/login" className={linkCls}>
-              User-Staff
-            </NavLink>
           </div>
           <div className="flex items-center gap-2">
             <Link to="/appointment" className="btn-primary hidden sm:inline-flex">
@@ -107,13 +100,6 @@ function Navbar() {
                 {n.label}
               </NavLink>
             ))}
-            <div className="my-3 h-px bg-slate-100" />
-            <NavLink to="/admin/login" className="flex items-center gap-3 rounded-2xl px-4 py-3 font-semibold text-ink-soft hover:bg-slate-50">
-              <UserCog className="h-5 w-5" /> Admin
-            </NavLink>
-            <NavLink to="/staff/login" className="flex items-center gap-3 rounded-2xl px-4 py-3 font-semibold text-ink-soft hover:bg-slate-50">
-              <Users className="h-5 w-5" /> User-Staff
-            </NavLink>
           </div>
           <div className="space-y-2 border-t border-slate-100 p-4">
             <Link to="/appointment" className="btn-primary w-full">
