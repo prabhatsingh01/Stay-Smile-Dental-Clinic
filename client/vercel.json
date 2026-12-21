@@ -11,7 +11,7 @@
     },
     {
       "source": "/(.*)",
-      "destination": "/app.html"
+      "destination": "/app"
     }
   ],
   "cleanUrls": true,
