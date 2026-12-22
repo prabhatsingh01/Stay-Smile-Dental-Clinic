@@ -30,6 +30,11 @@ const accountLimiter = rateLimit({
 const password = z.string().min(8, 'Use at least 8 characters').max(128);
 let dummy = null;
 const dummyHash = () => (dummy ||= bcrypt.hash(crypto.randomBytes(16).toString('hex'), 12));
+const sha = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
+// Where login codes (admin and staff) are emailed. Leave ADMIN_LOGIN_OTP_EMAIL empty to turn the code step off.
+const OTP_EMAIL = (process.env.ADMIN_LOGIN_OTP_EMAIL || '').trim();
+const OTP_MINUTES = 10;
+const maskEmail = (e) => e.replace(/^(.).*?(@.*)$/, '$1***$2');
 const portalEnum = z.enum(['admin', 'staff']);
 const publicUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role });
 
@@ -50,12 +55,67 @@ r.post(
     // Admin and staff sign in on their own pages, and each gets a token for its own role only.
     if (portal === 'admin' && user.role !== 'admin') throw httpError(403, 'This is a staff account. Please use the User-Staff login.');
     if (portal === 'staff' && user.role !== 'staff') throw httpError(403, 'This is an admin account. Please use the Admin login.');
-    const s = await startSession(res, req, user, { remember, portal: portal || user.role });
-    await db.query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
-    await audit(null, user.id, 'login', 'user', user.id, { portal: portal || user.role, remember, session: s.sid.slice(0, 8) });
-    res.json({ user: publicUser(user), session: { remember: s.remember, expires_at: s.expiresAt } });
+    // Admin and staff accounts need an emailed one-time code after the password (when ADMIN_LOGIN_OTP_EMAIL is set).
+    if (OTP_EMAIL) {
+      const challenge = crypto.randomBytes(32).toString('hex');
+      const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+      await db.query("DELETE FROM login_otps WHERE user_id = $1 OR expires_at < now() - interval '1 day'", [user.id]);
+      await db.query(
+        `INSERT INTO login_otps (user_id, challenge_hash, code_hash, portal, remember, expires_at, requested_ip)
+         VALUES ($1, $2, $3, $4, $5, now() + ($6 || ' minutes')::interval, $7)`,
+        [user.id, sha(challenge), sha(code), portal || user.role, !!remember, String(OTP_MINUTES), req.ip],
+      );
+      try {
+        await sendEmail({
+          to: OTP_EMAIL,
+          subject: `Your Stay Smile ${user.role} login code: ${code}`,
+          text: `Your Stay Smile Dental Care ${user.role} login code is ${code}.\nIt expires in ${OTP_MINUTES} minutes. Account: ${user.name} <${user.email}> (${user.role}). If this was not you, change that account's password.`,
+          html: `<p>Your Stay Smile Dental Care ${escapeHtml(user.role)} login code is</p><p style="font-size:28px;font-weight:bold;letter-spacing:6px">${escapeHtml(code)}</p><p>It expires in ${OTP_MINUTES} minutes.<br>Account: ${escapeHtml(user.name)} (${escapeHtml(user.email)}), ${escapeHtml(user.role)}</p><p>If this was not you, change that account's password.</p>`,
+        });
+      } catch (err) {
+        await db.query('DELETE FROM login_otps WHERE challenge_hash = $1', [sha(challenge)]);
+        await audit(null, user.id, 'login_otp_send_failed', 'user', user.id, { error: String(err.message).slice(0, 200) });
+        throw httpError(502, 'Could not send the login code by email. Please try again, or contact the site administrator.');
+      }
+      await audit(null, user.id, 'login_otp_sent', 'user', user.id, { portal, ip: req.ip });
+      return res.json({ otp_required: true, challenge, expires_in: OTP_MINUTES * 60, sent_to: maskEmail(OTP_EMAIL) });
+    }
+    await finishLogin(req, res, user, { remember, portal });
   },
 );
+
+r.post(
+  '/login/verify',
+  loginLimiter,
+  validate(z.object({ challenge: z.string().min(10).max(200), code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code') })),
+  async (req, res) => {
+    const { challenge, code } = req.body;
+    const row = await db.one('SELECT * FROM login_otps WHERE challenge_hash = $1', [sha(challenge)]);
+    if (!row || row.used_at || new Date(row.expires_at) < new Date()) throw httpError(401, 'This code has expired. Please sign in again.');
+    if (row.attempts >= 5) {
+      await db.query('DELETE FROM login_otps WHERE id = $1', [row.id]);
+      throw httpError(429, 'Too many wrong codes. Please sign in again.');
+    }
+    const good = crypto.timingSafeEqual(Buffer.from(sha(code)), Buffer.from(row.code_hash));
+    if (!good) {
+      await db.query('UPDATE login_otps SET attempts = attempts + 1 WHERE id = $1', [row.id]);
+      await audit(null, row.user_id, 'login_otp_failed', 'user', row.user_id, { ip: req.ip });
+      throw httpError(401, 'Incorrect code.');
+    }
+    const used = await db.query('UPDATE login_otps SET used_at = now() WHERE id = $1 AND used_at IS NULL', [row.id]);
+    if (!used.rowCount) throw httpError(401, 'This code has already been used. Please sign in again.');
+    const user = await db.one('SELECT * FROM users WHERE id = $1', [row.user_id]);
+    if (!user || !user.active) throw httpError(401, 'Incorrect email or password.');
+    await finishLogin(req, res, user, { remember: row.remember, portal: row.portal });
+  },
+);
+
+async function finishLogin(req, res, user, { remember, portal }) {
+  const s = await startSession(res, req, user, { remember, portal: portal || user.role });
+  await db.query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
+  await audit(null, user.id, 'login', 'user', user.id, { portal: portal || user.role, remember, session: s.sid.slice(0, 8) });
+  res.json({ user: publicUser(user), session: { remember: s.remember, expires_at: s.expiresAt } });
+}
 
 /**
  * Ends this browser's session: the server-side session is invalidated (the token can never be used again)

@@ -40,6 +40,13 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(async (email, password, portal, remember = false) => {
     const d = await api.post('/auth/login', { email, password, portal, remember });
+    if (d.otp_required) return d; // admin: a code was emailed, finish with verifyOtp()
+    setUser(d.user);
+    return d.user;
+  }, []);
+
+  const verifyOtp = useCallback(async (challenge, code) => {
+    const d = await api.post('/auth/login/verify', { challenge, code });
     setUser(d.user);
     return d.user;
   }, []);
@@ -53,7 +60,7 @@ export function AuthProvider({ children }) {
     setUser(null);
   }, []);
 
-  return <Ctx.Provider value={{ user, login, logout, isAdmin: user?.role === 'admin' }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ user, login, verifyOtp, logout, isAdmin: user?.role === 'admin' }}>{children}</Ctx.Provider>;
 }
 
 export const useAuth = () => useContext(Ctx);

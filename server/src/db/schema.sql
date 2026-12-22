@@ -426,3 +426,19 @@ CREATE TABLE IF NOT EXISTS billing_catalog (
   updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_billing_catalog_name ON billing_catalog (kind, lower(name));
+
+-- Admin login one-time codes (emailed after a correct password). Only SHA-256 hashes are stored.
+CREATE TABLE IF NOT EXISTS login_otps (
+  id             SERIAL PRIMARY KEY,
+  user_id        INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  challenge_hash TEXT NOT NULL UNIQUE,
+  code_hash      TEXT NOT NULL,
+  portal         TEXT,
+  remember       BOOLEAN NOT NULL DEFAULT FALSE,
+  attempts       INT NOT NULL DEFAULT 0,
+  expires_at     TIMESTAMPTZ NOT NULL,
+  used_at        TIMESTAMPTZ,
+  requested_ip   TEXT,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_login_otps_user ON login_otps (user_id);

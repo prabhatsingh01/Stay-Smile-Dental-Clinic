@@ -6,7 +6,9 @@ import { Logo } from '../../components/site/ui.jsx';
 import { PasswordInput } from '../../components/admin/ui.jsx';
 
 export default function Login({ portal = 'admin' }) {
-  const { user, login } = useAuth();
+  const { user, login, verifyOtp } = useAuth();
+  const [otp, setOtp] = useState(null); // { challenge, sent_to } while waiting for the emailed code
+  const [code, setCode] = useState('');
   const [form, setForm] = useState({ email: '', password: '', remember: false });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -22,7 +24,27 @@ export default function Login({ portal = 'admin' }) {
     setBusy(true);
     setError('');
     try {
-      await login(form.email.trim(), form.password, portal, form.remember);
+      const r = await login(form.email.trim(), form.password, portal, form.remember);
+      if (r?.otp_required) {
+        setOtp({ challenge: r.challenge, sent_to: r.sent_to });
+        setCode('');
+        return;
+      }
+      navigate(location.state?.from || '/admin', { replace: true });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitCode(e) {
+    e.preventDefault();
+    if (!/^\d{6}$/.test(code.trim())) return setError('Enter the 6-digit code.');
+    setBusy(true);
+    setError('');
+    try {
+      await verifyOtp(otp.challenge, code.trim());
       navigate(location.state?.from || '/admin', { replace: true });
     } catch (err) {
       setError(err.message);
@@ -56,6 +78,26 @@ export default function Login({ portal = 'admin' }) {
           <Link to="/" className="mb-8 inline-flex items-center gap-2 text-sm font-semibold text-slate-500 hover:text-brand-700">
             <ArrowLeft className="h-4 w-4" /> Back to website
           </Link>
+          {otp ? (
+            <form onSubmit={submitCode} className="admin-card p-6 sm:p-8" noValidate>
+              <span className="grid h-12 w-12 place-items-center rounded-2xl bg-brand-50 text-brand-700"><ShieldCheck className="h-6 w-6" /></span>
+              <h2 className="mt-5 text-2xl font-extrabold">Enter your code</h2>
+              <p className="mt-1 text-sm text-slate-500">We emailed a 6-digit code to {otp.sent_to}. It expires in 10 minutes.</p>
+              <div className="mt-6 space-y-4">
+                <div>
+                  <label className="label" htmlFor="l-code">Login code</label>
+                  <input id="l-code" className="input text-center text-2xl tracking-[0.5em]" inputMode="numeric" autoComplete="one-time-code" maxLength={6} autoFocus value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
+                </div>
+                {error && <p className="rounded-lg bg-danger-light px-3 py-2 text-sm text-danger" role="alert">{error}</p>}
+                <button className="btn-primary w-full" disabled={busy}>
+                  {busy && <Loader2 className="h-4 w-4 animate-spin" />} Verify and sign in
+                </button>
+                <button type="button" className="w-full text-sm font-semibold text-brand-700 hover:underline" onClick={() => { setOtp(null); setCode(''); setError(''); }}>
+                  Start over
+                </button>
+              </div>
+            </form>
+          ) : (
           <form onSubmit={submit} className="admin-card p-6 sm:p-8" noValidate>
             <span className="grid h-12 w-12 place-items-center rounded-2xl bg-brand-50 text-brand-700">{isAdmin ? <LockKeyhole className="h-6 w-6" /> : <Users className="h-6 w-6" />}</span>
             <h2 className="mt-5 text-2xl font-extrabold">{isAdmin ? 'Admin sign in' : 'User-Staff sign in'}</h2>
@@ -90,6 +132,7 @@ export default function Login({ portal = 'admin' }) {
               {isAdmin ? <>Clinic staff? <Link to="/staff/login" className="font-semibold text-brand-700">User-Staff login</Link></> : <>Administrator? <Link to="/admin/login" className="font-semibold text-brand-700">Admin login</Link></>}
             </p>
           </form>
+          )}
         </div>
       </div>
     </div>
