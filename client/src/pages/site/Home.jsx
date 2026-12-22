@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { ArrowRight, CalendarPlus, CheckCircle2, HeartPulse, ShieldCheck, Sparkles, Stethoscope } from 'lucide-react';
+import { ArrowRight, CalendarPlus, CheckCircle2, HeartPulse, ShieldCheck, Stethoscope } from 'lucide-react';
 import { useSettings } from '../../context/SettingsContext.jsx';
 import { PHOTOS, TREATMENTS, img, imgSet } from '../../data/content.js';
 import { RatingBadge, Reveal, SectionHeading, Seo, TreatmentCard } from '../../components/site/ui.jsx';
@@ -14,7 +14,7 @@ function Hero() {
       <div className="container-x relative grid items-center gap-12 py-14 sm:py-20 lg:grid-cols-2 lg:py-24">
         <div className="md:animate-fade-up">
           <span className="eyebrow">
-            <Sparkles className="h-3.5 w-3.5" /> Dental Clinic · Mayur Vihar Phase III, Delhi
+            Dental Clinic · Mayur Vihar Phase III, Delhi
           </span>
           <h1 className="mt-5 text-4xl font-extrabold leading-[1.08] sm:text-5xl lg:text-6xl">
             Your Smile Deserves the <span className="bg-gradient-to-r from-brand-600 to-sky-600 bg-clip-text text-transparent">Best Care</span>
